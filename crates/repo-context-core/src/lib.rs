@@ -3,6 +3,7 @@ pub mod config;
 pub mod doctor;
 pub mod error;
 pub mod fs_layout;
+pub mod go_analyzer;
 pub mod graph;
 pub mod index;
 pub mod merkle;

@@ -2,6 +2,7 @@ use repo_context_core::ast_search::{grep_ast, AstSearchOptions};
 use repo_context_core::config::ensure_default_config;
 use repo_context_core::doctor::run_doctor;
 use repo_context_core::fs_layout::ContextHome;
+use repo_context_core::go_analyzer::{run_go_analyzer, GoAnalyzerOptions};
 use repo_context_core::graph::{dependency_map, who_uses};
 use repo_context_core::index::{go_package_index_status, index_repository};
 use repo_context_core::merkle::repo_merkle_tree;
@@ -53,6 +54,7 @@ fn run() -> Result<()> {
         "vector-index" | "vector_index" => vector_index(&home, &args[1..]),
         "verify" => verify(&home, &args[1..]),
         "validate" => validate(&home, &args[1..]),
+        "go-analyze" | "go_analyze" => go_analyze(&home, &args[1..]),
         "repo" => repo(&home, &args[1..]),
         "search" => search(&home, &args[1..]),
         "serve" => serve(&home, &args[1..]),
@@ -97,6 +99,7 @@ Usage:
   repo-context [--home PATH] validate REPO_PATH_OR_ID|all|release|beta [--query QUERY] [--markdown] [--strict]
   repo-context [--home PATH] validate go REPO_PATH_OR_ID --symbol SYMBOL [--path GO_FILE] [--markdown]
   repo-context [--home PATH] validate tsjs REPO_PATH_OR_ID --symbol SYMBOL [--path TS_OR_JS_FILE] [--markdown]
+  repo-context [--home PATH] go-analyze REPO_PATH_OR_ID [--symbol SYMBOL] [--limit N]
   repo-context [--home PATH] repo add PATH
   repo-context [--home PATH] repo init-gitignore PATH
   repo-context [--home PATH] repo list
@@ -116,6 +119,7 @@ Commands:
   vector-index         Upsert summaries, symbols, and chunks into the configured vector database.
   verify               Print terse index, Merkle, dirty-state, and Qdrant facts for one repository.
   validate             Run repo or release readiness checks: index, freshness, worktree, AST, languages, Qdrant, embedding, coder, search, docs, MCP tools. Use validate beta --markdown for beta handoff reports, and --strict for release-blocking gates.
+  go-analyze           Run the embedded typed Go analyzer using the local Go toolchain and emit bounded JSON.
   repo add             Register a repository path in the local registry.
   repo init-gitignore  Add recommended generated/heavy path ignores before indexing a new repository.
   repo list            List registered repositories.
@@ -975,6 +979,48 @@ fn validate(home: &ContextHome, args: &[String]) -> Result<()> {
     }
 }
 
+fn go_analyze(home: &ContextHome, args: &[String]) -> Result<()> {
+    let repo_arg = args.first().ok_or_else(|| {
+        ContextError::InvalidArgument(
+            "usage: repo-context go-analyze REPO_PATH_OR_ID [--symbol SYMBOL] [--limit N]"
+                .to_string(),
+        )
+    })?;
+    let mut symbol = None::<String>;
+    let mut limit = 200usize;
+    let mut index = 1usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--symbol" => {
+                let value = args.get(index + 1).ok_or_else(|| {
+                    ContextError::InvalidArgument("--symbol requires a value".to_string())
+                })?;
+                symbol = Some(value.clone());
+                index += 2;
+            }
+            "--limit" => {
+                let value = args.get(index + 1).ok_or_else(|| {
+                    ContextError::InvalidArgument("--limit requires a number".to_string())
+                })?;
+                limit = value.parse::<usize>().map_err(|_| {
+                    ContextError::InvalidArgument("--limit must be a positive integer".to_string())
+                })?;
+                index += 2;
+            }
+            other => {
+                return Err(ContextError::InvalidArgument(format!(
+                    "unknown go-analyze argument '{other}'"
+                )));
+            }
+        }
+    }
+
+    let repo = resolve_repository(home, repo_arg)?;
+    let json = run_go_analyzer(home, &repo, &GoAnalyzerOptions { symbol, limit })?;
+    print!("{json}");
+    Ok(())
+}
+
 fn validate_go(home: &ContextHome, args: &[String]) -> Result<()> {
     let repo_arg = args.first().ok_or_else(|| {
         ContextError::InvalidArgument(
@@ -1224,6 +1270,7 @@ fn validate_go_repository(
         ),
     });
 
+    checks.push(go_typed_analyzer_check(home, repo, symbol));
     checks.push(go_ast_smoke_check(repo));
     checks.push(go_route_framework_smoke_check(home, repo));
     checks.push(go_test_context_smoke_check(repo));
@@ -1272,6 +1319,82 @@ fn first_git_go_file(
     Ok(git_ls_files(&repo.canonical_path)?
         .into_iter()
         .find(|path| language_for_path(path).as_deref() == Some("go")))
+}
+
+fn go_typed_analyzer_check(
+    home: &ContextHome,
+    repo: &repo_context_core::registry::RepositoryRecord,
+    symbol: &str,
+) -> ValidationCheck {
+    let result = run_go_analyzer(
+        home,
+        repo,
+        &GoAnalyzerOptions {
+            symbol: Some(symbol.to_string()),
+            limit: 20,
+        },
+    );
+    let Ok(json) = result else {
+        return ValidationCheck {
+            level: ValidationLevel::Warn,
+            name: "go typed analyzer".to_string(),
+            detail: "embedded analyzer unavailable; use go-analyze for details".to_string(),
+        };
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&json) else {
+        return ValidationCheck {
+            level: ValidationLevel::Warn,
+            name: "go typed analyzer".to_string(),
+            detail: "embedded analyzer returned non-JSON output".to_string(),
+        };
+    };
+    let metrics = value.get("metrics").unwrap_or(&Value::Null);
+    let packages = metrics.get("packages").and_then(Value::as_u64).unwrap_or(0);
+    let typed_packages = metrics
+        .get("typed_packages")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let definitions = metrics
+        .get("definitions")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let references = metrics
+        .get("references")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let implementations = metrics
+        .get("implementations")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let failures = metrics
+        .get("type_check_failures")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let matched_packages = value
+        .get("packages")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    let facts = definitions + references + implementations;
+    ValidationCheck {
+        level: if facts > 0 {
+            ValidationLevel::Pass
+        } else {
+            ValidationLevel::Warn
+        },
+        name: "go typed analyzer".to_string(),
+        detail: format!(
+            "symbol={} packages={} typed_packages={} matched_packages={} definitions={} references={} implementations={} type_check_failures={} caveat=partial when third-party export data is unavailable",
+            symbol,
+            packages,
+            typed_packages,
+            matched_packages,
+            definitions,
+            references,
+            implementations,
+            failures
+        ),
+    }
 }
 
 fn go_ast_smoke_check(repo: &repo_context_core::registry::RepositoryRecord) -> ValidationCheck {

@@ -1,0 +1,484 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+type GoListPackage struct {
+	ImportPath  string
+	Dir         string
+	GoFiles     []string
+	TestGoFiles []string
+}
+
+type Report struct {
+	Repo     string          `json:"repo"`
+	Symbol   string          `json:"symbol,omitempty"`
+	Limit    int             `json:"limit"`
+	Packages []PackageReport `json:"packages"`
+	Metrics  Metrics         `json:"metrics"`
+}
+
+type Metrics struct {
+	Packages          int `json:"packages"`
+	TypedPackages     int `json:"typed_packages"`
+	Definitions       int `json:"definitions"`
+	References        int `json:"references"`
+	Implementations   int `json:"implementations"`
+	TypeCheckFailures int `json:"type_check_failures"`
+}
+
+type PackageReport struct {
+	ImportPath      string           `json:"import_path"`
+	Dir             string           `json:"dir"`
+	Files           []string         `json:"files"`
+	Typed           bool             `json:"typed"`
+	Error           string           `json:"error,omitempty"`
+	Definitions     []SymbolFact     `json:"definitions,omitempty"`
+	References      []ReferenceFact  `json:"references,omitempty"`
+	Implementations []ImplementsFact `json:"implementations,omitempty"`
+}
+
+type SymbolFact struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	File      string `json:"file"`
+	Line      int    `json:"line"`
+	Signature string `json:"signature,omitempty"`
+}
+
+type ReferenceFact struct {
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Target string `json:"target"`
+}
+
+type ImplementsFact struct {
+	Type      string `json:"type"`
+	Interface string `json:"interface"`
+	File      string `json:"file"`
+	Line      int    `json:"line"`
+	Pointer   bool   `json:"pointer"`
+}
+
+type Analyzer struct {
+	repo     string
+	symbol   string
+	limit    int
+	packages map[string]GoListPackage
+	cache    map[string]*CheckedPackage
+	checking map[string]bool
+	fallback types.Importer
+}
+
+type CheckedPackage struct {
+	goPackage *GoListPackage
+	fset      *token.FileSet
+	files     []*ast.File
+	info      *types.Info
+	typed     *types.Package
+	err       string
+}
+
+func main() {
+	repo := flag.String("repo", "", "repository root")
+	symbol := flag.String("symbol", "", "optional symbol substring filter")
+	limit := flag.Int("limit", 200, "maximum facts per package per category")
+	flag.Parse()
+	if *repo == "" {
+		fatalf("missing --repo")
+	}
+	root, err := filepath.Abs(*repo)
+	if err != nil {
+		fatalf("resolve repo: %v", err)
+	}
+	packages, err := goList(root)
+	if err != nil {
+		fatalf("%v", err)
+	}
+	analyzer := NewAnalyzer(root, packages, *symbol, *limit)
+	report := Report{Repo: root, Symbol: *symbol, Limit: *limit}
+	for _, pkg := range packages {
+		pkgReport := analyzer.analyzePackage(pkg.ImportPath)
+		report.Metrics.Packages++
+		if pkgReport.Typed {
+			report.Metrics.TypedPackages++
+		}
+		if pkgReport.Error != "" {
+			report.Metrics.TypeCheckFailures++
+		}
+		report.Metrics.Definitions += len(pkgReport.Definitions)
+		report.Metrics.References += len(pkgReport.References)
+		report.Metrics.Implementations += len(pkgReport.Implementations)
+		if *symbol == "" || len(pkgReport.Definitions)+len(pkgReport.References)+len(pkgReport.Implementations) > 0 {
+			report.Packages = append(report.Packages, pkgReport)
+		}
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(report); err != nil {
+		fatalf("encode report: %v", err)
+	}
+}
+
+func NewAnalyzer(repo string, packages []GoListPackage, symbol string, limit int) *Analyzer {
+	packageMap := map[string]GoListPackage{}
+	for _, pkg := range packages {
+		packageMap[pkg.ImportPath] = pkg
+	}
+	return &Analyzer{
+		repo:     repo,
+		symbol:   symbol,
+		limit:    limit,
+		packages: packageMap,
+		cache:    map[string]*CheckedPackage{},
+		checking: map[string]bool{},
+		fallback: importer.Default(),
+	}
+}
+
+func goList(repo string) ([]GoListPackage, error) {
+	cmd := exec.Command("go", "list", "-json", "./...")
+	cmd.Dir = repo
+	out, err := cmd.Output()
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			return nil, fmt.Errorf("go list failed: %s", strings.TrimSpace(string(exitErr.Stderr)))
+		}
+		return nil, fmt.Errorf("go list failed: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(out))
+	var packages []GoListPackage
+	for {
+		var pkg GoListPackage
+		if err := dec.Decode(&pkg); err != nil {
+			if err == io.EOF {
+				break
+			}
+			return nil, fmt.Errorf("decode go list JSON: %w", err)
+		}
+		packages = append(packages, pkg)
+	}
+	sort.Slice(packages, func(i, j int) bool { return packages[i].ImportPath < packages[j].ImportPath })
+	return packages, nil
+}
+
+func (a *Analyzer) analyzePackage(importPath string) PackageReport {
+	checked := a.check(importPath)
+	if checked.goPackage == nil {
+		return PackageReport{
+			ImportPath: importPath,
+			Typed:      false,
+			Error:      clampError(checked.err),
+		}
+	}
+	pkg := *checked.goPackage
+	report := PackageReport{ImportPath: pkg.ImportPath, Dir: relPath(a.repo, pkg.Dir)}
+	files := append([]string{}, pkg.GoFiles...)
+	sort.Strings(files)
+	report.Files = files
+	report.Typed = checked.typed != nil
+	report.Error = clampError(checked.err)
+	if checked.info == nil || checked.fset == nil {
+		return report
+	}
+	report.Definitions = collectDefinitions(a.repo, checked.fset, checked.info, a.symbol, a.limit)
+	report.References = collectReferences(a.repo, checked.fset, checked.info, a.symbol, a.limit)
+	if checked.typed != nil {
+		report.Implementations = collectImplementations(a.repo, checked.fset, checked.info, checked.typed, a.symbol, a.limit)
+	}
+	return report
+}
+
+func (a *Analyzer) Import(path string) (*types.Package, error) {
+	return a.ImportFrom(path, "", 0)
+}
+
+func (a *Analyzer) ImportFrom(path, _ string, _ types.ImportMode) (*types.Package, error) {
+	if _, ok := a.packages[path]; ok {
+		checked := a.check(path)
+		if checked.typed != nil {
+			return checked.typed, nil
+		}
+		return nil, fmt.Errorf("local package %s did not type-check: %s", path, clampError(checked.err))
+	}
+	return a.fallback.Import(path)
+}
+
+func (a *Analyzer) check(importPath string) *CheckedPackage {
+	if cached, ok := a.cache[importPath]; ok {
+		return cached
+	}
+	if a.checking[importPath] {
+		return &CheckedPackage{err: "import cycle while type-checking " + importPath}
+	}
+	pkg, ok := a.packages[importPath]
+	if !ok {
+		return &CheckedPackage{err: "package not found in go list: " + importPath}
+	}
+	a.checking[importPath] = true
+	defer delete(a.checking, importPath)
+
+	checked := &CheckedPackage{goPackage: &pkg}
+	checked.fset = token.NewFileSet()
+	var parsed []*ast.File
+	files := append([]string{}, pkg.GoFiles...)
+	sort.Strings(files)
+	for _, name := range files {
+		path := filepath.Join(pkg.Dir, name)
+		file, err := parser.ParseFile(checked.fset, path, nil, parser.ParseComments)
+		if err != nil {
+			checked.err = appendError(checked.err, fmt.Sprintf("parse %s: %v", name, err))
+			continue
+		}
+		parsed = append(parsed, file)
+	}
+	if len(parsed) == 0 {
+		a.cache[importPath] = checked
+		return checked
+	}
+	checked.files = parsed
+	checked.info = &types.Info{
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
+		Uses:       map[*ast.Ident]types.Object{},
+		Implicits:  map[ast.Node]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Scopes:     map[ast.Node]*types.Scope{},
+	}
+	conf := types.Config{
+		Importer: a,
+		Error: func(err error) {
+			checked.err = appendError(checked.err, err.Error())
+		},
+	}
+	typed, err := conf.Check(pkg.ImportPath, checked.fset, parsed, checked.info)
+	if err != nil {
+		checked.err = appendError(checked.err, err.Error())
+	}
+	checked.typed = typed
+	a.cache[importPath] = checked
+	return checked
+}
+
+func collectDefinitions(repo string, fset *token.FileSet, info *types.Info, symbol string, limit int) []SymbolFact {
+	var facts []SymbolFact
+	for ident, obj := range info.Defs {
+		if ident == nil || obj == nil || !matches(symbol, obj.Name()) {
+			continue
+		}
+		pos := fset.Position(ident.Pos())
+		facts = append(facts, SymbolFact{
+			Name:      qualifiedName(obj),
+			Kind:      objectKind(obj),
+			File:      relPath(repo, pos.Filename),
+			Line:      pos.Line,
+			Signature: signature(obj),
+		})
+	}
+	sort.Slice(facts, func(i, j int) bool {
+		if facts[i].File == facts[j].File {
+			return facts[i].Line < facts[j].Line
+		}
+		return facts[i].File < facts[j].File
+	})
+	return clamp(facts, limit)
+}
+
+func collectReferences(repo string, fset *token.FileSet, info *types.Info, symbol string, limit int) []ReferenceFact {
+	var facts []ReferenceFact
+	for ident, obj := range info.Uses {
+		if ident == nil || obj == nil || !matches(symbol, ident.Name) && !matches(symbol, qualifiedName(obj)) {
+			continue
+		}
+		pos := fset.Position(ident.Pos())
+		facts = append(facts, ReferenceFact{
+			Name:   ident.Name,
+			Kind:   objectKind(obj),
+			File:   relPath(repo, pos.Filename),
+			Line:   pos.Line,
+			Target: qualifiedName(obj),
+		})
+	}
+	sort.Slice(facts, func(i, j int) bool {
+		if facts[i].File == facts[j].File {
+			return facts[i].Line < facts[j].Line
+		}
+		return facts[i].File < facts[j].File
+	})
+	return clamp(facts, limit)
+}
+
+func collectImplementations(repo string, fset *token.FileSet, info *types.Info, pkg *types.Package, symbol string, limit int) []ImplementsFact {
+	var namedTypes []*types.Named
+	var interfaces []*types.Named
+	var typePositions = map[*types.Named]token.Pos{}
+	scope := pkg.Scope()
+	for _, name := range scope.Names() {
+		obj, ok := scope.Lookup(name).(*types.TypeName)
+		if !ok {
+			continue
+		}
+		named, ok := obj.Type().(*types.Named)
+		if !ok {
+			continue
+		}
+		namedTypes = append(namedTypes, named)
+		typePositions[named] = obj.Pos()
+		if _, ok := named.Underlying().(*types.Interface); ok {
+			interfaces = append(interfaces, named)
+		}
+	}
+	var facts []ImplementsFact
+	for _, typ := range namedTypes {
+		if _, isInterface := typ.Underlying().(*types.Interface); isInterface {
+			continue
+		}
+		for _, ifaceNamed := range interfaces {
+			iface, ok := ifaceNamed.Underlying().(*types.Interface)
+			if !ok || iface.NumMethods() == 0 {
+				continue
+			}
+			if !matches(symbol, typ.Obj().Name()) && !matches(symbol, ifaceNamed.Obj().Name()) {
+				continue
+			}
+			if types.Implements(typ, iface) {
+				facts = append(facts, implementationFact(repo, fset, typePositions[typ], typ, ifaceNamed, false))
+			} else if types.Implements(types.NewPointer(typ), iface) {
+				facts = append(facts, implementationFact(repo, fset, typePositions[typ], typ, ifaceNamed, true))
+			}
+		}
+	}
+	_ = info
+	sort.Slice(facts, func(i, j int) bool {
+		if facts[i].File == facts[j].File {
+			return facts[i].Line < facts[j].Line
+		}
+		return facts[i].File < facts[j].File
+	})
+	return clamp(facts, limit)
+}
+
+func implementationFact(repo string, fset *token.FileSet, pos token.Pos, typ, iface *types.Named, pointer bool) ImplementsFact {
+	position := fset.Position(pos)
+	return ImplementsFact{
+		Type:      qualifiedType(typ),
+		Interface: qualifiedType(iface),
+		File:      relPath(repo, position.Filename),
+		Line:      position.Line,
+		Pointer:   pointer,
+	}
+}
+
+func qualifiedName(obj types.Object) string {
+	if obj == nil || obj.Pkg() == nil {
+		return ""
+	}
+	if obj.Name() == "" {
+		return obj.Pkg().Path()
+	}
+	return obj.Pkg().Path() + "." + obj.Name()
+}
+
+func qualifiedType(named *types.Named) string {
+	if named == nil || named.Obj() == nil {
+		return ""
+	}
+	return qualifiedName(named.Obj())
+}
+
+func objectKind(obj types.Object) string {
+	switch obj.(type) {
+	case *types.Func:
+		return "function"
+	case *types.TypeName:
+		return "type"
+	case *types.Var:
+		return "variable"
+	case *types.Const:
+		return "constant"
+	case *types.PkgName:
+		return "package"
+	case *types.Label:
+		return "label"
+	default:
+		return fmt.Sprintf("%T", obj)
+	}
+}
+
+func signature(obj types.Object) string {
+	if obj == nil || obj.Type() == nil {
+		return ""
+	}
+	return obj.Type().String()
+}
+
+func appendError(existing, next string) string {
+	next = strings.TrimSpace(next)
+	if next == "" {
+		return existing
+	}
+	next = clampError(next)
+	if existing == "" {
+		return next
+	}
+	if strings.Contains(existing, next) {
+		return existing
+	}
+	return existing + "; " + next
+}
+
+func clampError(value string) string {
+	const max = 700
+	value = strings.TrimSpace(value)
+	if len(value) <= max {
+		return value
+	}
+	return value[:max] + "...[truncated]"
+}
+
+func matches(symbol, value string) bool {
+	if symbol == "" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(value), strings.ToLower(symbol))
+}
+
+func relPath(repo, value string) string {
+	if value == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(repo, value)
+	if err != nil {
+		return filepath.ToSlash(value)
+	}
+	return filepath.ToSlash(rel)
+}
+
+func clamp[T any](items []T, limit int) []T {
+	if limit <= 0 || len(items) <= limit {
+		return items
+	}
+	return items[:limit]
+}
+
+func fatalf(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, format+"\n", args...)
+	os.Exit(1)
+}

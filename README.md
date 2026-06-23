@@ -126,6 +126,7 @@ Go smoke:
 
 ```bash
 target/debug/repo-context --home ~/.repo-context validate go <repo-id-or-path> --symbol <symbol> --markdown
+target/debug/repo-context --home ~/.repo-context go-analyze <repo-id-or-path> --symbol <symbol> --limit 20
 ```
 
 Single-repo readiness:
