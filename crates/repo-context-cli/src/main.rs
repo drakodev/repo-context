@@ -45,11 +45,12 @@ fn run() -> Result<()> {
     let explicit_home = extract_home(&mut args)?;
     let should_remember_home = explicit_home.is_some();
     let home = ContextHome::resolve(explicit_home);
-    if should_remember_home {
-        remember_home(&home)?;
-    }
 
     let command = args.first().map(String::as_str).unwrap_or("help");
+    if should_remember_home && !matches!(command, "install" | "setup") {
+        remember_home_best_effort(&home);
+    }
+
     match command {
         "help" | "-h" | "--help" => print_help(),
         "version" | "-V" | "--version" => version(),
@@ -143,7 +144,7 @@ Commands:
   bundle self-test     Verify a beta bundle, run bundled binary version, doctor, and validate beta --markdown. Add --strict for release-gate validation.
 
 Home resolution:
-  --home PATH wins and is remembered in ~/.repo-context-home.
+  --home PATH wins and is remembered in ~/.repo-context-home when that file is writable.
   REPO_CONTEXT_HOME wins when --home is omitted.
   The remembered home is used next, then ~/.repo-context as the fallback.
 
@@ -191,7 +192,7 @@ fn build_metadata_inline() -> String {
 
 fn install(home: &ContextHome) -> Result<()> {
     let report = ensure_install(home)?;
-    remember_home(home)?;
+    let remembered = remember_home_best_effort(home);
 
     println!("repo-context installed at {}", home.root().display());
     println!("config: {}", created_status(report.config_created));
@@ -206,11 +207,18 @@ fn install(home: &ContextHome) -> Result<()> {
     println!("command = \"repo-context\"");
     println!("args = [\"serve\", \"stdio\"]");
     println!();
-    println!(
-        "remembered home: {}",
-        ContextHome::remembered_home_file().display()
-    );
-    println!("next time you can omit --home unless you want to override it.");
+    if remembered {
+        println!(
+            "remembered home: {}",
+            ContextHome::remembered_home_file().display()
+        );
+        println!("next time you can omit --home unless you want to override it.");
+    } else {
+        println!(
+            "remembered home: unavailable; use --home {} when running commands",
+            home.root().display()
+        );
+    }
     Ok(())
 }
 
@@ -250,6 +258,16 @@ fn remember_home(home: &ContextHome) -> Result<()> {
     })
 }
 
+fn remember_home_best_effort(home: &ContextHome) -> bool {
+    match remember_home(home) {
+        Ok(()) => true,
+        Err(err) => {
+            eprintln!("warning: {err}");
+            false
+        }
+    }
+}
+
 fn created_status(created: bool) -> &'static str {
     if created {
         "created"
@@ -269,7 +287,7 @@ fn setup(default_home: &ContextHome) -> Result<()> {
     let home = ContextHome::resolve(Some(expand_user_path(&home_input)));
     println!();
     let install_report = ensure_install(&home)?;
-    remember_home(&home)?;
+    let remembered = remember_home_best_effort(&home);
     println!("repo-context installed at {}", home.root().display());
     println!("config: {}", created_status(install_report.config_created));
     println!(
@@ -280,10 +298,17 @@ fn setup(default_home: &ContextHome) -> Result<()> {
         "snapshot store: {}",
         created_status(install_report.snapshots_created)
     );
-    println!(
-        "remembered home: {}",
-        ContextHome::remembered_home_file().display()
-    );
+    if remembered {
+        println!(
+            "remembered home: {}",
+            ContextHome::remembered_home_file().display()
+        );
+    } else {
+        println!(
+            "remembered home: unavailable; use --home {} when running commands",
+            home.root().display()
+        );
+    }
 
     configure_model_layers(&home)?;
 
