@@ -23,6 +23,8 @@ type GoListPackage struct {
 	Dir         string
 	GoFiles     []string
 	TestGoFiles []string
+	Export      string
+	Standard    bool
 }
 
 type Report struct {
@@ -82,6 +84,7 @@ type Analyzer struct {
 	symbol   string
 	limit    int
 	packages map[string]GoListPackage
+	exports  map[string]string
 	cache    map[string]*CheckedPackage
 	checking map[string]bool
 	fallback types.Importer
@@ -109,11 +112,11 @@ func main() {
 	if err != nil {
 		fatalf("resolve repo: %v", err)
 	}
-	packages, err := goList(root)
+	packages, exports, err := goList(root)
 	if err != nil {
 		fatalf("%v", err)
 	}
-	analyzer := NewAnalyzer(root, packages, *symbol, *limit)
+	analyzer := NewAnalyzer(root, packages, exports, *symbol, *limit)
 	report := Report{Repo: root, Symbol: *symbol, Limit: *limit}
 	for _, pkg := range packages {
 		pkgReport := analyzer.analyzePackage(pkg.ImportPath)
@@ -138,49 +141,78 @@ func main() {
 	}
 }
 
-func NewAnalyzer(repo string, packages []GoListPackage, symbol string, limit int) *Analyzer {
+func NewAnalyzer(repo string, packages []GoListPackage, exports map[string]string, symbol string, limit int) *Analyzer {
 	packageMap := map[string]GoListPackage{}
 	for _, pkg := range packages {
 		packageMap[pkg.ImportPath] = pkg
 	}
+	fset := token.NewFileSet()
 	analyzer := &Analyzer{
 		repo:     repo,
 		symbol:   symbol,
 		limit:    limit,
 		packages: packageMap,
+		exports:  exports,
 		cache:    map[string]*CheckedPackage{},
 		checking: map[string]bool{},
-		fallback: importer.Default(),
+		fallback: importer.ForCompiler(fset, "gc", exportLookup(exports)),
 		methods:  map[string][]string{},
 	}
 	analyzer.indexReceiverMethods()
 	return analyzer
 }
 
-func goList(repo string) ([]GoListPackage, error) {
-	cmd := exec.Command("go", "list", "-json", "./...")
+func goList(repo string) ([]GoListPackage, map[string]string, error) {
+	cmd := exec.Command("go", "list", "-deps", "-export", "-json", "./...")
 	cmd.Dir = repo
 	out, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
-			return nil, fmt.Errorf("go list failed: %s", strings.TrimSpace(string(exitErr.Stderr)))
+			return nil, nil, fmt.Errorf("go list failed: %s", strings.TrimSpace(string(exitErr.Stderr)))
 		}
-		return nil, fmt.Errorf("go list failed: %w", err)
+		return nil, nil, fmt.Errorf("go list failed: %w", err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(out))
 	var packages []GoListPackage
+	exports := map[string]string{}
 	for {
 		var pkg GoListPackage
 		if err := dec.Decode(&pkg); err != nil {
 			if err == io.EOF {
 				break
 			}
-			return nil, fmt.Errorf("decode go list JSON: %w", err)
+			return nil, nil, fmt.Errorf("decode go list JSON: %w", err)
 		}
-		packages = append(packages, pkg)
+		if pkg.Export != "" {
+			exports[pkg.ImportPath] = pkg.Export
+		}
+		if isLocalPackage(repo, pkg) {
+			packages = append(packages, pkg)
+		}
 	}
 	sort.Slice(packages, func(i, j int) bool { return packages[i].ImportPath < packages[j].ImportPath })
-	return packages, nil
+	return packages, exports, nil
+}
+
+func isLocalPackage(repo string, pkg GoListPackage) bool {
+	if pkg.Dir == "" || len(pkg.GoFiles) == 0 {
+		return false
+	}
+	rel, err := filepath.Rel(repo, pkg.Dir)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))
+}
+
+func exportLookup(exports map[string]string) func(path string) (io.ReadCloser, error) {
+	return func(path string) (io.ReadCloser, error) {
+		exportPath := exports[path]
+		if exportPath == "" {
+			return nil, fmt.Errorf("export data not found for %s", path)
+		}
+		return os.Open(exportPath)
+	}
 }
 
 func (a *Analyzer) analyzePackage(importPath string) PackageReport {

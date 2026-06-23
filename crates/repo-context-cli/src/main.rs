@@ -277,6 +277,8 @@ fn setup(default_home: &ContextHome) -> Result<()> {
         ContextHome::remembered_home_file().display()
     );
 
+    configure_model_layers(&home)?;
+
     println!();
     println!("Repository input can be one repo path, multiple comma-separated repo paths, or a parent directory containing Git repos.");
     let repo_input = prompt_required("Repo path(s) or repo parent folder")?;
@@ -366,6 +368,119 @@ fn setup(default_home: &ContextHome) -> Result<()> {
         home.root().display()
     );
     Ok(())
+}
+
+fn configure_model_layers(home: &ContextHome) -> Result<()> {
+    println!();
+    println!("Embedding provider controls semantic search quality. Deterministic is offline-safe but limited.");
+    let embedding_provider = prompt_default(
+        "Embedding provider",
+        "deterministic (or openai_compatible, ollama)",
+    )?;
+    let embedding_provider = embedding_provider.trim();
+    if !embedding_provider.is_empty() && !embedding_provider.starts_with("deterministic") {
+        let provider = embedding_provider
+            .split_whitespace()
+            .next()
+            .unwrap_or(embedding_provider);
+        let default_url = match provider {
+            "ollama" => "http://127.0.0.1:11434",
+            _ => "http://127.0.0.1:11434/v1",
+        };
+        let url = prompt_default("Embedding URL", default_url)?;
+        let default_model = match provider {
+            "ollama" => "nomic-embed-text",
+            _ => "nomic-ai/CodeRankEmbed",
+        };
+        let model = prompt_default("Embedding model", default_model)?;
+        update_config_values(
+            home,
+            &[
+                ("embedding", "provider", provider),
+                ("embedding", "url", url.trim()),
+                ("embedding", "model", model.trim()),
+            ],
+        )?;
+        println!(
+            "embedding configured provider={provider} model={}",
+            model.trim()
+        );
+    } else {
+        println!("embedding kept deterministic; semantic similarity remains limited.");
+    }
+
+    println!();
+    println!("Coder layer is optional. Enable only when a local model endpoint is running.");
+    let coder = prompt_default("Enable coder layer", "false (or true)")?;
+    if coder.trim().eq_ignore_ascii_case("true") {
+        let provider = prompt_default("Coder provider", "ollama")?;
+        let url = prompt_default("Coder URL", "http://127.0.0.1:11434")?;
+        let model = prompt_default("Coder model", "gemma-coder")?;
+        update_config_values(
+            home,
+            &[
+                ("local_model", "enabled", "true"),
+                ("local_model", "provider", provider.trim()),
+                ("local_model", "url", url.trim()),
+                ("local_model", "model", model.trim()),
+            ],
+        )?;
+        println!(
+            "coder layer configured provider={} model={}",
+            provider.trim(),
+            model.trim()
+        );
+    } else {
+        println!("coder layer kept disabled; extractive/rule-based fallback remains active.");
+    }
+    Ok(())
+}
+
+fn update_config_values(home: &ContextHome, updates: &[(&str, &str, &str)]) -> Result<()> {
+    let path = home.config_file();
+    let mut content = fs::read_to_string(&path)?;
+    for (section, key, value) in updates {
+        content = update_config_value(&content, section, key, value);
+    }
+    fs::write(path, content)?;
+    Ok(())
+}
+
+fn update_config_value(content: &str, section: &str, key: &str, value: &str) -> String {
+    let mut output = Vec::new();
+    let mut current_section = String::new();
+    let mut replaced = false;
+    let target_section = format!("[{section}]");
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if current_section == target_section && !replaced {
+                output.push(format_config_line(key, value));
+                replaced = true;
+            }
+            current_section = trimmed.to_string();
+            output.push(line.to_string());
+            continue;
+        }
+        if current_section == target_section && trimmed.starts_with(&format!("{key} =")) {
+            output.push(format_config_line(key, value));
+            replaced = true;
+        } else {
+            output.push(line.to_string());
+        }
+    }
+    if current_section == target_section && !replaced {
+        output.push(format_config_line(key, value));
+    }
+    output.join("\n") + "\n"
+}
+
+fn format_config_line(key: &str, value: &str) -> String {
+    if matches!(value, "true" | "false") || value.parse::<usize>().is_ok() {
+        format!("{key} = {value}")
+    } else {
+        format!("{key} = \"{}\"", value.replace('"', "\\\""))
+    }
 }
 
 fn prompt_default(label: &str, default: &str) -> Result<String> {
