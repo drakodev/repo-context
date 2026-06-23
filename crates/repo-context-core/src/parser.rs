@@ -667,6 +667,9 @@ impl LanguageAdapter for GoAdapter {
             if let Some((kind, name)) = go_symbol_from_line(trimmed, block_kind) {
                 symbols.push(parsed_symbol(kind, name, trimmed, line_number));
             }
+            if let Some(name) = go_route_symbol_from_line(trimmed) {
+                symbols.push(parsed_symbol("route", name, trimmed, line_number));
+            }
         }
         symbols
     }
@@ -925,6 +928,46 @@ fn go_import_default_name(target_module: &str) -> Option<String> {
     Some(package_name).filter(|value| !value.is_empty())
 }
 
+fn go_route_symbol_from_line(line: &str) -> Option<String> {
+    let route_methods = [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS",
+        "HEAD",
+        "HandleFunc",
+        "Handle",
+    ];
+    for method in route_methods {
+        let needle = format!(".{method}(");
+        if let Some(path) = go_quoted_first_arg_after(line, &needle) {
+            let normalized_method = match method {
+                "Handle" | "HandleFunc" => "HANDLE",
+                value => value,
+            };
+            return Some(format!("{normalized_method} {path}"));
+        }
+    }
+    go_quoted_first_arg_after(line, "http.HandleFunc(").map(|path| format!("HANDLE {path}"))
+}
+
+fn go_quoted_first_arg_after(line: &str, needle: &str) -> Option<String> {
+    let start = line.find(needle)? + needle.len();
+    let rest = &line[start..];
+    let quote = rest.chars().find(|ch| *ch == '"' || *ch == '`')?;
+    let quote_start = rest.find(quote)? + quote.len_utf8();
+    let after_quote = &rest[quote_start..];
+    let quote_end = after_quote.find(quote)?;
+    let path = &after_quote[..quote_end];
+    if path.starts_with('/') {
+        Some(path.to_string())
+    } else {
+        None
+    }
+}
+
 fn is_go_major_version_suffix(value: &str) -> bool {
     value
         .strip_prefix('v')
@@ -1075,6 +1118,13 @@ func NewInvoice(id string) Invoice {
 func (s *Service) LinkInvoice(id InvoiceID) error {
     return nil
 }
+
+func wireRoutes(router *gin.Engine, mux *http.ServeMux) {
+    router.GET("/health", healthHandler)
+    router.POST("/invoices", createInvoice)
+    mux.HandleFunc("/oauth/token", tokenHandler)
+    http.HandleFunc("/debug", debugHandler)
+}
 "#;
         let symbols = extract_symbols_for_file("billing/invoice.go", source);
         let pairs = symbols
@@ -1089,6 +1139,11 @@ func (s *Service) LinkInvoice(id InvoiceID) error {
         assert!(pairs.contains(&("type", "InvoiceID")));
         assert!(pairs.contains(&("function", "NewInvoice")));
         assert!(pairs.contains(&("function", "Service.LinkInvoice")));
+        assert!(pairs.contains(&("function", "wireRoutes")));
+        assert!(pairs.contains(&("route", "GET /health")));
+        assert!(pairs.contains(&("route", "POST /invoices")));
+        assert!(pairs.contains(&("route", "HANDLE /oauth/token")));
+        assert!(pairs.contains(&("route", "HANDLE /debug")));
 
         let edges = extract_edges_for_file("billing/invoice.go", source);
         let imports = edges

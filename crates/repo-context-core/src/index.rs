@@ -205,6 +205,7 @@ pub fn index_repository(home: &ContextHome, repo: &RepositoryRecord) -> Result<I
     }
 
     resolve_workspace_package_edges(&transaction)?;
+    edges_indexed += insert_go_inferred_method_edges(&transaction, repo)?;
 
     transaction.execute(
         "INSERT OR REPLACE INTO index_state (key, value, updated_at_epoch)
@@ -300,6 +301,7 @@ pub fn index_repository_paths(
     }
 
     resolve_workspace_package_edges(&transaction)?;
+    edges_indexed += insert_go_inferred_method_edges(&transaction, repo)?;
     transaction.execute(
         "INSERT OR REPLACE INTO index_state (key, value, updated_at_epoch)
          VALUES ('last_delta_index_at', ?1, ?1)",
@@ -1208,6 +1210,318 @@ fn workspace_package_path_hint(target_module: &str) -> Option<String> {
     Some(format!("packages/{package_name}/"))
 }
 
+fn insert_go_inferred_method_edges(
+    connection: &Connection,
+    repo: &RepositoryRecord,
+) -> Result<usize> {
+    connection.execute(
+        "DELETE FROM file_edges WHERE repo_id = ?1 AND edge_kind = 'reference' AND target_module = 'go:inferred-method'",
+        params![repo.repo_id],
+    )?;
+
+    let methods = go_method_symbols(connection, &repo.repo_id)?;
+    if methods.is_empty() {
+        return Ok(0);
+    }
+
+    let mut inserted = 0usize;
+    for file in go_file_records(connection, &repo.repo_id)? {
+        let absolute_path = repo.canonical_path.join(&file.path);
+        let Ok(content) = fs::read_to_string(absolute_path) else {
+            continue;
+        };
+        let inferred_types = infer_go_local_types(&content, &methods);
+        if inferred_types.is_empty() {
+            continue;
+        }
+        for (line_index, line) in content.lines().enumerate() {
+            let line_number = line_index + 1;
+            for (variable, type_name) in &inferred_types {
+                let Some(method_name) = go_selector_method_call(line, variable) else {
+                    continue;
+                };
+                let qualified_method = format!("{type_name}.{method_name}");
+                let Some(target) = methods.get(&qualified_method) else {
+                    continue;
+                };
+                if target.line_start == line_number && target.path == file.path {
+                    continue;
+                }
+                let edge = EdgeRecord {
+                    edge_id: stable_id(&format!(
+                        "{}:{}:reference:go:inferred-method:{}:{}",
+                        file.repo_id, file.path, qualified_method, line_number
+                    )),
+                    file_id: file.file_id.clone(),
+                    repo_id: file.repo_id.clone(),
+                    path: file.path.clone(),
+                    language: file.language.clone(),
+                    edge_kind: "reference".to_string(),
+                    source_name: Some(qualified_method),
+                    target_module: "go:inferred-method".to_string(),
+                    target_path: Some(target.path.clone()),
+                    line_start: line_number,
+                    line_end: line_number,
+                };
+                insert_edge(connection, &edge)?;
+                inserted += 1;
+            }
+        }
+    }
+    Ok(inserted)
+}
+
+#[derive(Debug, Clone)]
+struct GoMethodTarget {
+    path: String,
+    line_start: usize,
+}
+
+fn go_method_symbols(
+    connection: &Connection,
+    repo_id: &str,
+) -> Result<BTreeMap<String, GoMethodTarget>> {
+    let mut statement = connection.prepare(
+        "
+        SELECT name, path, line_start
+        FROM symbols
+        WHERE repo_id = ?1
+          AND language = 'go'
+          AND symbol_kind = 'function'
+          AND name LIKE '%.%'
+        ORDER BY path, line_start
+        ",
+    )?;
+    let rows = statement.query_map(params![repo_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            GoMethodTarget {
+                path: row.get::<_, String>(1)?,
+                line_start: row.get::<_, usize>(2)?,
+            },
+        ))
+    })?;
+    let mut methods = BTreeMap::new();
+    for row in rows {
+        let (name, target) = row?;
+        methods.entry(name).or_insert(target);
+    }
+    Ok(methods)
+}
+
+fn go_file_records(connection: &Connection, repo_id: &str) -> Result<Vec<FileRecord>> {
+    let mut statement = connection.prepare(
+        "
+        SELECT file_id, repo_id, path, language, commit_sha, blob_sha, content_sha256,
+               size_bytes, line_count, indexed_at_epoch
+        FROM files
+        WHERE repo_id = ?1
+          AND language = 'go'
+        ORDER BY path
+        ",
+    )?;
+    let rows = statement.query_map(params![repo_id], |row| {
+        Ok(FileRecord {
+            file_id: row.get(0)?,
+            repo_id: row.get(1)?,
+            path: row.get(2)?,
+            language: row.get(3)?,
+            commit_sha: row.get(4)?,
+            blob_sha: row.get(5)?,
+            content_sha256: row.get(6)?,
+            size_bytes: row.get(7)?,
+            line_count: row.get(8)?,
+            indexed_at_epoch: row.get(9)?,
+        })
+    })?;
+    let mut files = Vec::new();
+    for row in rows {
+        files.push(row?);
+    }
+    Ok(files)
+}
+
+fn infer_go_local_types(
+    content: &str,
+    methods: &BTreeMap<String, GoMethodTarget>,
+) -> BTreeMap<String, String> {
+    let receiver_types = methods
+        .keys()
+        .filter_map(|name| {
+            name.split_once('.')
+                .map(|(receiver, _)| receiver.to_string())
+        })
+        .collect::<BTreeSet<_>>();
+    let mut inferred = BTreeMap::new();
+    for line in content.lines() {
+        let clean = line.split("//").next().unwrap_or("").trim();
+        if clean.is_empty() {
+            continue;
+        }
+        infer_go_function_params(clean, &receiver_types, &mut inferred);
+        infer_go_short_assignment(clean, &receiver_types, &mut inferred);
+        infer_go_var_declaration(clean, &receiver_types, &mut inferred);
+    }
+    inferred
+}
+
+fn infer_go_function_params(
+    line: &str,
+    receiver_types: &BTreeSet<String>,
+    inferred: &mut BTreeMap<String, String>,
+) {
+    let Some(rest) = line.strip_prefix("func ") else {
+        return;
+    };
+    for params in go_parenthesized_groups(rest).into_iter().take(2) {
+        for part in params.split(',') {
+            infer_go_param_part(part, receiver_types, inferred);
+        }
+    }
+}
+
+fn infer_go_param_part(
+    part: &str,
+    receiver_types: &BTreeSet<String>,
+    inferred: &mut BTreeMap<String, String>,
+) {
+    let mut tokens = part.split_whitespace().collect::<Vec<_>>();
+    if tokens.len() < 2 {
+        return;
+    }
+    let type_token = tokens.pop().unwrap_or_default();
+    let type_name = go_clean_type_name(type_token);
+    if !receiver_types.contains(&type_name) {
+        return;
+    }
+    for name in tokens.join(" ").split(',') {
+        let variable = name.trim();
+        if is_go_identifier(variable) {
+            inferred.insert(variable.to_string(), type_name.clone());
+        }
+    }
+}
+
+fn infer_go_short_assignment(
+    line: &str,
+    receiver_types: &BTreeSet<String>,
+    inferred: &mut BTreeMap<String, String>,
+) {
+    let Some((left, right)) = line.split_once(":=") else {
+        return;
+    };
+    let Some(variable) = left
+        .split(',')
+        .next()
+        .map(str::trim)
+        .filter(|value| is_go_identifier(value))
+    else {
+        return;
+    };
+    if let Some(type_name) = go_type_from_expression(right, receiver_types) {
+        inferred.insert(variable.to_string(), type_name);
+    }
+}
+
+fn infer_go_var_declaration(
+    line: &str,
+    receiver_types: &BTreeSet<String>,
+    inferred: &mut BTreeMap<String, String>,
+) {
+    let Some(rest) = line.strip_prefix("var ") else {
+        return;
+    };
+    let tokens = rest.split_whitespace().collect::<Vec<_>>();
+    if tokens.len() < 2 || !is_go_identifier(tokens[0]) {
+        return;
+    }
+    let type_name = go_clean_type_name(tokens[1]);
+    if receiver_types.contains(&type_name) {
+        inferred.insert(tokens[0].to_string(), type_name);
+    }
+}
+
+fn go_parenthesized_groups(value: &str) -> Vec<String> {
+    let mut groups = Vec::new();
+    let mut depth = 0usize;
+    let mut start = None::<usize>;
+    for (index, ch) in value.char_indices() {
+        match ch {
+            '(' => {
+                if depth == 0 {
+                    start = Some(index + 1);
+                }
+                depth += 1;
+            }
+            ')' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    if let Some(start_index) = start.take() {
+                        groups.push(value[start_index..index].to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    groups
+}
+
+fn go_type_from_expression(expression: &str, receiver_types: &BTreeSet<String>) -> Option<String> {
+    let expression = expression.trim();
+    for type_name in receiver_types {
+        if expression.starts_with(&format!("{type_name}{{"))
+            || expression.starts_with(&format!("&{type_name}{{"))
+            || expression.contains(&format!(".New{type_name}("))
+            || expression.starts_with(&format!("New{type_name}("))
+        {
+            return Some(type_name.clone());
+        }
+    }
+    None
+}
+
+fn go_selector_method_call(line: &str, variable: &str) -> Option<String> {
+    let needle = format!("{variable}.");
+    let start = line.find(&needle)? + needle.len();
+    let rest = &line[start..];
+    let method = rest
+        .chars()
+        .take_while(|ch| *ch == '_' || ch.is_ascii_alphanumeric())
+        .collect::<String>();
+    if method.is_empty() {
+        return None;
+    }
+    let after_method = &rest[method.len()..];
+    if after_method.trim_start().starts_with('(') {
+        Some(method)
+    } else {
+        None
+    }
+}
+
+fn go_clean_type_name(value: &str) -> String {
+    value
+        .trim()
+        .trim_start_matches('*')
+        .trim_start_matches("[]")
+        .trim_start_matches("...")
+        .rsplit('.')
+        .next()
+        .unwrap_or(value)
+        .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .to_string()
+}
+
+fn is_go_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first == '_' || first.is_ascii_alphabetic())
+        && chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
+}
+
 fn is_probably_binary(bytes: &[u8]) -> bool {
     bytes.iter().take(8192).any(|byte| *byte == 0)
 }
@@ -1418,5 +1732,50 @@ mod tests {
         assert!(matches.contains(&("Limit", 14)));
         assert!(!matches.contains(&("RateLimiter", 3)));
         assert!(!matches.contains(&("RateLimiter.Limit", 9)));
+    }
+
+    #[test]
+    fn go_local_type_inference_finds_constructor_params_and_method_calls() {
+        let mut methods = BTreeMap::new();
+        methods.insert(
+            "RateLimiter.Limit".to_string(),
+            GoMethodTarget {
+                path: "internal/mcpserver/oauth/ratelimit.go".to_string(),
+                line_start: 26,
+            },
+        );
+        let content = [
+            "func wire(rl *RateLimiter, next http.HandlerFunc) http.HandlerFunc {",
+            "  local := oauth.NewRateLimiter(redis, logger)",
+            "  direct := &RateLimiter{}",
+            "  _ = direct.Limit(next)",
+            "  return rl.Limit(local.Limit(next))",
+            "  mux.HandleFunc(\"/oauth/callback\", local.Limit(20, 1*time.Minute, next))",
+            "}",
+        ]
+        .join("\n");
+
+        let inferred = infer_go_local_types(&content, &methods);
+        assert_eq!(inferred.get("rl").map(String::as_str), Some("RateLimiter"));
+        assert_eq!(
+            inferred.get("local").map(String::as_str),
+            Some("RateLimiter")
+        );
+        assert_eq!(
+            inferred.get("direct").map(String::as_str),
+            Some("RateLimiter")
+        );
+        assert_eq!(
+            go_selector_method_call("return rl.Limit(next)", "rl").as_deref(),
+            Some("Limit")
+        );
+        assert_eq!(
+            go_selector_method_call(
+                "mux.HandleFunc(\"/oauth/callback\", local.Limit(20, 1*time.Minute, next))",
+                "local"
+            )
+            .as_deref(),
+            Some("Limit")
+        );
     }
 }
