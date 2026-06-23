@@ -26,6 +26,7 @@ perf.data
 *.log
 .DS_Store
 gh-repo.txt
+goals.txt
 .env
 .env.*
 !.env.example
