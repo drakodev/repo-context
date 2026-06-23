@@ -356,7 +356,7 @@ pub fn role_for_path(path: &str) -> &'static str {
         "route"
     } else if path.contains("/models/") || path.contains(".model.") {
         "model"
-    } else if path.contains("/schemas/") || path.contains(".schema.") {
+    } else if path.contains("/schemas/") || path.contains(".schema.") || path.contains(".dto.") {
         "schema"
     } else if path.contains("/hooks/")
         || file_name.starts_with("use-")
@@ -419,6 +419,7 @@ mod tests {
         assert_eq!(role_for_path("src/users.controller.ts"), "route");
         assert_eq!(role_for_path("src/users.router.js"), "route");
         assert_eq!(role_for_path("app/api/users/route.ts"), "route");
+        assert_eq!(role_for_path("src/users.dto.ts"), "schema");
         assert_eq!(
             role_for_path("apps/portal/src/routes/_auth/users/index.tsx"),
             "page"

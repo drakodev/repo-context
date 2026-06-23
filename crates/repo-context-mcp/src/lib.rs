@@ -12634,7 +12634,17 @@ fn role_priority_bonus(path: &str) -> i32 {
 }
 
 fn is_route_path(path: &str) -> bool {
-    path.contains("apps/gateway/src/routes/") || path.contains(".routes.")
+    let file_name = path.rsplit('/').next().unwrap_or(path);
+    path.contains("apps/gateway/src/routes/")
+        || path.contains("/routes/")
+        || path.contains("/app/api/")
+        || path.contains(".routes.")
+        || path.contains(".router.")
+        || path.contains(".controller.")
+        || matches!(
+            file_name,
+            "route.ts" | "route.js" | "route.tsx" | "route.jsx"
+        )
 }
 
 fn is_model_path(path: &str) -> bool {
@@ -12642,7 +12652,7 @@ fn is_model_path(path: &str) -> bool {
 }
 
 fn is_schema_path(path: &str) -> bool {
-    path.contains("/schemas/") || path.contains(".schema.")
+    path.contains("/schemas/") || path.contains(".schema.") || path.contains(".dto.")
 }
 
 fn is_hook_path(path: &str) -> bool {
@@ -17195,6 +17205,17 @@ mod tests {
         assert!(paths
             .iter()
             .any(|path| path == "packages/shared/src/schemas/patient.ts"));
+    }
+
+    #[test]
+    fn route_path_detection_covers_common_ts_js_frameworks() {
+        assert!(is_route_path("apps/gateway/src/routes/invoice.routes.ts"));
+        assert!(is_route_path("src/routes/users.ts"));
+        assert!(is_route_path("src/users.router.ts"));
+        assert!(is_route_path("src/users.controller.ts"));
+        assert!(is_route_path("app/api/users/route.ts"));
+        assert!(!is_route_path("src/components/user-card.tsx"));
+        assert!(is_schema_path("src/users.dto.ts"));
     }
 
     #[test]
