@@ -62,6 +62,7 @@ pub fn list_repositories(home: &ContextHome) -> Result<Vec<RepositoryRecord>> {
 }
 
 pub fn add_repository(home: &ContextHome, path: &Path) -> Result<RepositoryRecord> {
+    ensure_registry(home)?;
     let canonical_path = path.canonicalize()?;
     if !is_git_repo(&canonical_path) {
         return Err(ContextError::InvalidArgument(format!(
@@ -102,6 +103,40 @@ pub fn add_repository(home: &ContextHome, path: &Path) -> Result<RepositoryRecor
     Ok(record)
 }
 
+pub fn refresh_repository(home: &ContextHome, repo_id: &str) -> Result<RepositoryRecord> {
+    ensure_registry(home)?;
+    let connection = Connection::open(home.registry_file())?;
+    migrate_registry(&connection)?;
+    let record = find_repository_by_id(&connection, repo_id)?
+        .ok_or_else(|| ContextError::NotFound(format!("repository not found: {repo_id}")))?;
+    let git_remote = git_remote_origin(&record.canonical_path).ok().flatten();
+    let head_commit = git_head(&record.canonical_path).ok().flatten();
+    let updated_at_epoch = now_epoch();
+    connection.execute(
+        "UPDATE repositories
+         SET git_remote = ?1, head_commit = ?2, updated_at_epoch = ?3
+         WHERE repo_id = ?4",
+        params![git_remote, head_commit, updated_at_epoch, repo_id],
+    )?;
+    find_repository_by_id(&connection, repo_id)?.ok_or_else(|| {
+        ContextError::NotFound(format!("repository not found after refresh: {repo_id}"))
+    })
+}
+
+pub fn remove_repository(home: &ContextHome, repo_id: &str) -> Result<Option<RepositoryRecord>> {
+    ensure_registry(home)?;
+    let connection = Connection::open(home.registry_file())?;
+    migrate_registry(&connection)?;
+    let record = find_repository_by_id(&connection, repo_id)?;
+    if record.is_some() {
+        connection.execute(
+            "DELETE FROM repositories WHERE repo_id = ?1",
+            params![repo_id],
+        )?;
+    }
+    Ok(record)
+}
+
 fn migrate_registry(connection: &Connection) -> Result<()> {
     connection.execute_batch(
         "
@@ -118,6 +153,30 @@ fn migrate_registry(connection: &Connection) -> Result<()> {
         ",
     )?;
     Ok(())
+}
+
+fn find_repository_by_id(
+    connection: &Connection,
+    repo_id: &str,
+) -> Result<Option<RepositoryRecord>> {
+    let mut statement = connection.prepare(
+        "SELECT repo_id, canonical_path, git_remote, head_commit, created_at_epoch
+         FROM repositories
+         WHERE repo_id = ?1",
+    )?;
+    let mut rows = statement.query(params![repo_id])?;
+
+    if let Some(row) = rows.next()? {
+        return Ok(Some(RepositoryRecord {
+            repo_id: row.get(0)?,
+            canonical_path: PathBuf::from(row.get::<_, String>(1)?),
+            git_remote: row.get(2)?,
+            head_commit: row.get(3)?,
+            created_at_epoch: row.get(4)?,
+        }));
+    }
+
+    Ok(None)
 }
 
 fn find_repository_by_path(

@@ -7,7 +7,9 @@ use repo_context_core::graph::{dependency_map, who_uses};
 use repo_context_core::index::{go_package_index_status, index_repository};
 use repo_context_core::merkle::repo_merkle_tree;
 use repo_context_core::parser::language_for_path;
-use repo_context_core::registry::{add_repository, list_repositories, RepositoryRecord};
+use repo_context_core::registry::{
+    add_repository, list_repositories, refresh_repository, remove_repository, RepositoryRecord,
+};
 use repo_context_core::repo::git_ls_files;
 use repo_context_core::repo_map::{index_status, SymbolEntry};
 use repo_context_core::search::search_repository;
@@ -105,6 +107,9 @@ Usage:
   repo-context [--home PATH] validate tsjs REPO_PATH_OR_ID --symbol SYMBOL [--path TS_OR_JS_FILE] [--markdown]
   repo-context [--home PATH] go-analyze REPO_PATH_OR_ID [--symbol SYMBOL] [--limit N]
   repo-context [--home PATH] repo add PATH
+  repo-context [--home PATH] repo remove REPO_PATH_OR_ID [--delete-context]
+  repo-context [--home PATH] repo refresh REPO_PATH_OR_ID [--no-vector] [--allow-heavy-index] [--vector-limit N]
+  repo-context [--home PATH] repo status [REPO_PATH_OR_ID]
   repo-context [--home PATH] repo init-gitignore PATH
   repo-context [--home PATH] repo list
   repo-context [--home PATH] search QUERY [--repo REPO_PATH_OR_ID] [--limit N]
@@ -125,6 +130,9 @@ Commands:
   validate             Run repo or release readiness checks: index, freshness, worktree, AST, languages, Qdrant, embedding, coder, search, docs, MCP tools. Use validate beta --markdown for beta handoff reports, and --strict for release-blocking gates.
   go-analyze           Run the embedded typed Go analyzer using the local Go toolchain and emit bounded JSON.
   repo add             Register a repository path in the local registry.
+  repo remove          Unregister a repository. Add --delete-context to remove its local SQLite index directory.
+  repo refresh         Refresh registry metadata, rebuild SQLite, and vector-index unless --no-vector is supplied.
+  repo status          Print index freshness, dirty state, and indexed counts for one or all registered repositories.
   repo init-gitignore  Add recommended generated/heavy path ignores before indexing a new repository.
   repo list            List registered repositories.
   search               Run a local SQLite FTS search across one or more registered repositories.
@@ -642,6 +650,9 @@ fn repo(home: &ContextHome, args: &[String]) -> Result<()> {
             }
             Ok(())
         }
+        Some("remove") | Some("rm") => repo_remove(home, &args[1..]),
+        Some("refresh") => repo_refresh(home, &args[1..]),
+        Some("status") => repo_status(home, &args[1..]),
         Some("init-gitignore") | Some("gitignore") => {
             let path = args.get(1).ok_or_else(|| {
                 ContextError::InvalidArgument("repo init-gitignore requires PATH".to_string())
@@ -662,14 +673,169 @@ fn repo(home: &ContextHome, args: &[String]) -> Result<()> {
         }
         Some("list") => {
             for record in list_repositories(home)? {
-                println!("{}\t{}", record.repo_id, record.canonical_path.display());
+                print_repository_record(&record);
             }
             Ok(())
         }
         _ => Err(ContextError::InvalidArgument(
-            "repo command must be 'add PATH' or 'list'".to_string(),
+            "repo command must be add, remove, refresh, status, init-gitignore, or list"
+                .to_string(),
         )),
     }
+}
+
+fn print_repository_record(record: &RepositoryRecord) {
+    let head = record
+        .head_commit
+        .as_deref()
+        .map(short_commit)
+        .unwrap_or("-");
+    let remote = record.git_remote.as_deref().unwrap_or("-");
+    println!(
+        "{}\t{}\thead={}\tremote={}",
+        record.repo_id,
+        record.canonical_path.display(),
+        head,
+        remote
+    );
+}
+
+fn repo_remove(home: &ContextHome, args: &[String]) -> Result<()> {
+    let repo_arg = args.first().ok_or_else(|| {
+        ContextError::InvalidArgument("repo remove requires REPO_PATH_OR_ID".to_string())
+    })?;
+    let delete_context = args.iter().any(|arg| arg == "--delete-context");
+    let repo = resolve_repository(home, repo_arg)?;
+    if remove_repository(home, &repo.repo_id)?.is_none() {
+        return Err(ContextError::NotFound(format!(
+            "repository not found: {repo_arg}"
+        )));
+    }
+    println!("removed {}", repo.repo_id);
+    println!("path {}", repo.canonical_path.display());
+    if delete_context {
+        let repo_dir = home.repo_dir(&repo.repo_id);
+        if repo_dir.exists() {
+            fs::remove_dir_all(&repo_dir)?;
+            println!("context_deleted {}", repo_dir.display());
+        } else {
+            println!("context_deleted none");
+        }
+        println!("note vector points may remain; use MCP vector_gc if Qdrant cleanup is required.");
+    } else {
+        println!("context_kept {}", home.repo_dir(&repo.repo_id).display());
+    }
+    Ok(())
+}
+
+fn repo_refresh(home: &ContextHome, args: &[String]) -> Result<()> {
+    let repo_arg = args.first().ok_or_else(|| {
+        ContextError::InvalidArgument("repo refresh requires REPO_PATH_OR_ID".to_string())
+    })?;
+    let mut allow_heavy_index = false;
+    let mut vector = true;
+    let mut vector_limit = 5000usize;
+    let mut index = 1usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--allow-heavy-index" => {
+                allow_heavy_index = true;
+                index += 1;
+            }
+            "--no-vector" => {
+                vector = false;
+                index += 1;
+            }
+            "--vector-limit" => {
+                let value = args.get(index + 1).ok_or_else(|| {
+                    ContextError::InvalidArgument("--vector-limit requires a number".to_string())
+                })?;
+                vector_limit = value.parse().map_err(|_| {
+                    ContextError::InvalidArgument("--vector-limit requires a number".to_string())
+                })?;
+                index += 2;
+            }
+            other => {
+                return Err(ContextError::InvalidArgument(format!(
+                    "unknown repo refresh argument '{other}'"
+                )));
+            }
+        }
+    }
+
+    let repo = resolve_repository(home, repo_arg)?;
+    let repo = refresh_repository(home, &repo.repo_id)?;
+    println!("refreshed {}", repo.repo_id);
+    println!("path {}", repo.canonical_path.display());
+    println!(
+        "head {}",
+        repo.head_commit.as_deref().map(short_commit).unwrap_or("-")
+    );
+    warn_index_preflight(&repo, allow_heavy_index)?;
+    let stats = index_repository(home, &repo)?;
+    println!(
+        "indexed files={} chunks={} symbols={} edges={}",
+        stats.files_indexed, stats.chunks_indexed, stats.symbols_indexed, stats.edges_indexed
+    );
+    if vector {
+        let summary = repo_context_mcp::vector_index_cli_summary(
+            home,
+            &repo.repo_id,
+            Vec::new(),
+            vector_limit,
+            true,
+        )?;
+        print!("{summary}");
+    } else {
+        println!("vector_index skipped");
+    }
+    Ok(())
+}
+
+fn repo_status(home: &ContextHome, args: &[String]) -> Result<()> {
+    let repos = if let Some(repo_arg) = args.first() {
+        vec![resolve_repository(home, repo_arg)?]
+    } else {
+        list_repositories(home)?
+    };
+    if repos.is_empty() {
+        println!("repositories 0");
+        return Ok(());
+    }
+    for repo in repos {
+        match index_status(home, &repo) {
+            Ok(status) => {
+                println!(
+                    "{}\t{}\tindexed_files={}\tchunks={}\tsymbols={}\tedges={}\tstale={}\tdirty={}\thead={}",
+                    repo.repo_id,
+                    repo.canonical_path.display(),
+                    status.files_indexed,
+                    status.chunks_indexed,
+                    status.symbols_indexed,
+                    status.edges_indexed,
+                    status.stale,
+                    status.dirty,
+                    status.current_head.as_deref().map(short_commit).unwrap_or("-")
+                );
+                if status.dirty {
+                    println!("  dirty_paths {}", status.dirty_paths.join(", "));
+                }
+            }
+            Err(err) => {
+                println!(
+                    "{}\t{}\tstatus_error={}",
+                    repo.repo_id,
+                    repo.canonical_path.display(),
+                    err
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn short_commit(value: &str) -> &str {
+    value.get(..7).unwrap_or(value)
 }
 
 fn index(home: &ContextHome, args: &[String]) -> Result<()> {
