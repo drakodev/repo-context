@@ -25,6 +25,7 @@ perf.data
 *.dSYM/
 *.log
 .DS_Store
+gh-repo.txt
 .env
 .env.*
 !.env.example
