@@ -1,47 +1,115 @@
 # repo-context
 
-Local repository context for coding agents.
+Local, source-backed repository context for coding agents.
 
-`repo-context` indexes local Git repositories into a local SQLite context store, optionally mirrors retrieval data into Qdrant, and exposes MCP tools for Claude Code, Codex, IDE agents, and other coding models. The goal is to give agents precise, source-backed context without forcing them to repeatedly browse entire worktrees.
+`repo-context` indexes local Git repositories into a SQLite context store, optionally mirrors retrieval data into Qdrant, and exposes MCP tools for Claude Code, Codex, Cursor, IDE agents, and other coding models.
 
-## Why
+It is built for one practical problem: agents waste time and tokens repeatedly rediscovering the same repo structure. `repo-context` gives them a local, inspectable context layer with search, source spans, symbols, graphs, freshness checks, and validation reports.
 
-Coding agents are only as good as the context they receive. Direct file browsing can be slow, noisy, token-heavy, and easy to repeat across sessions.
+## Why It Exists
 
-`repo-context` gives agents a local context layer with:
+Coding agents are powerful, but direct file browsing is often:
 
-- multi-repository registry
+- noisy across large monorepos
+- expensive in tokens
+- repetitive across sessions
+- weak at explaining what context was omitted
+- blind to stale indexes, dirty files, generated folders, and security risks
+
+`repo-context` gives agents a tighter contract:
+
+- search first
+- fetch exact source spans
+- prefer symbols, AST chunks, and graph edges over whole-file dumping
+- report token estimates and omitted paths
+- warn when context is stale, dirty, partial, or fallback-quality
+- keep all repository data local by default
+
+## What It Provides
+
+- Multi-repository local registry
 - SQLite full-text search
 - AST and symbol-aware chunks
-- import/export/reference graph signals
-- Merkle identity for index freshness and cache safety
-- Qdrant vector indexing for summaries, symbols, and chunks
+- Import/export/reference graph signals
+- Go typed analyzer using `go list -deps -export`
+- Merkle identity for freshness, cache safety, and rollback
 - Git-aware dirty/stale checks
-- MCP stdio tools for Claude Code, Codex, and IDE clients
-- beta validation and bundle commands for repeatable feedback
+- Security checks for `.env`, secrets, generated folders, and heavy paths
+- Qdrant vector indexing for summaries, symbols, and chunks
+- Optional OpenAI-compatible or Ollama embedding provider configuration
+- Optional local coder-model configuration
+- MCP stdio server for agent clients
+- Release/beta validation reports and feedback bundles
 
-## Current Status
+## Status
 
-v0.1 is a beta-quality local binary.
+`v0.1` is beta-quality and ready for developer feedback.
 
-Strongest current surfaces:
+Strongest surfaces:
 
-- TypeScript / JavaScript: symbols, imports, exports, reference graph, hybrid context packs
-- Go: symbols, package-aware imports, same-file references, inferred receiver-method edges, AST fallback, lexical fallback, `wiring_search`
-- Rust/Python/C/C++/Java: early chunk/symbol/AST-grep support
-- Qdrant: local vector store integration
-- Embedding layer: deterministic fallback plus OpenAI-compatible provider wiring
-- Coder layer: optional/local-model path planned; disabled is acceptable for v0.1
+| Area | Status | Notes |
+| --- | --- | --- |
+| TypeScript / JavaScript | Strong beta | Symbols, imports, exports, references, AST search, framework smoke for Hono/Express/Next/Nest-style surfaces. |
+| Go | Strong beta | Symbols, imports, receiver methods, exact `Type.Method` analysis, package export data, route/framework smoke, AST fallback. |
+| Rust | Early beta | Symbol/chunk indexing and AST search. |
+| Python / C / C++ / Java | Experimental | File chunks, heuristic symbols, AST-grep search, and exact spans. |
+| Qdrant | Supported | Local vector store for summaries, symbols, and chunks. |
+| Embeddings | Configurable | Deterministic fallback by default; OpenAI-compatible and Ollama providers can be configured during setup. |
+| Coder layer | Optional | Disabled by default; setup can configure local-model endpoints for summaries/reranking. |
 
-Known Go caveat: package-aware imports and common receiver-method wiring are indexed, but full Go type-checker resolution is not enabled yet. Use `wiring_search`, `grep_ast`, and `search_code` for unresolved Go wiring questions.
+Honest caveat: `repo-context` is not a replacement for a compiler, language server, or test suite. It is a context system for agents. It aims to make the agent’s first 5-10 context calls much better.
+
+## Architecture
+
+```text
+Git repository/repositories
+        |
+        v
+repo-context indexer
+        |
+        +-- SQLite
+        |   +-- files
+        |   +-- chunks
+        |   +-- symbols
+        |   +-- graph edges
+        |   +-- Merkle identity
+        |
+        +-- Qdrant, optional
+        |   +-- summaries
+        |   +-- symbols
+        |   +-- chunks
+        |
+        v
+MCP stdio server
+        |
+        +-- Claude Code
+        +-- Codex
+        +-- Cursor / IDE agents
+        +-- custom MCP clients
+```
 
 ## Build
 
+Requirements:
+
+- Rust toolchain
+- Git
+- optional: Qdrant on `http://127.0.0.1:6333`
+- optional for Go typed analysis: Go toolchain
+
+Build the binary:
+
 ```bash
-cargo build
+cargo build --release
 ```
 
-The local development binary is:
+The release binary is:
+
+```bash
+target/release/repo-context
+```
+
+Development binary:
 
 ```bash
 target/debug/repo-context
@@ -49,32 +117,190 @@ target/debug/repo-context
 
 ## Quick Start
 
-Guided beta setup:
+Guided setup:
 
 ```bash
-target/debug/repo-context setup
+target/release/repo-context setup
 ```
 
-Manual flow:
+Setup asks for:
+
+- context home
+- repository path, comma-separated repositories, or a parent folder containing Git repos
+- language mode, usually `auto`
+- embedding provider, optional
+- coder layer, optional
+
+The selected context home is remembered in `~/.repo-context-home`, so future commands can omit `--home`.
+
+Manual setup:
 
 ```bash
-target/debug/repo-context --home ~/.repo-context install
-target/debug/repo-context --home ~/.repo-context doctor
-target/debug/repo-context --home ~/.repo-context repo add /path/to/repo
-target/debug/repo-context --home ~/.repo-context index <repo-id-or-path>
-target/debug/repo-context --home ~/.repo-context vector-index <repo-id-or-path> --limit 5000
-target/debug/repo-context --home ~/.repo-context validate beta --markdown
+target/release/repo-context --home ~/.repo-context install
+target/release/repo-context doctor
+target/release/repo-context repo add /path/to/repo
+target/release/repo-context index <repo-id-or-path>
+target/release/repo-context vector-index <repo-id-or-path> --limit 5000
+target/release/repo-context validate beta --markdown
 ```
 
-If indexing a fresh repo, initialize ignore rules before exposing generated files:
+Before indexing a fresh repository, add recommended ignore rules:
 
 ```bash
-target/debug/repo-context repo init-gitignore /path/to/repo
+target/release/repo-context repo init-gitignore /path/to/repo
+```
+
+This helps avoid indexing `target/`, `node_modules/`, generated artifacts, `.env`, and other noisy or risky paths.
+
+## Attach To Claude Code
+
+```bash
+claude mcp add --transport stdio repo-context -- /path/to/repo-context serve stdio
+```
+
+If you do not use the remembered home:
+
+```bash
+claude mcp add --transport stdio repo-context -- /path/to/repo-context --home /path/to/context-home serve stdio
+```
+
+Inside Claude Code, run:
+
+```text
+/mcp
+```
+
+Confirm `repo-context` tools are visible.
+
+## Attach To Codex
+
+```toml
+[mcp_servers.repo_context]
+command = "/path/to/repo-context"
+args = ["serve", "stdio"]
+```
+
+Or with explicit home:
+
+```toml
+[mcp_servers.repo_context]
+command = "/path/to/repo-context"
+args = ["--home", "/path/to/context-home", "serve", "stdio"]
+```
+
+## Core CLI Commands
+
+```bash
+repo-context --help
+repo-context version
+repo-context setup
+repo-context install
+repo-context doctor
+repo-context repo add /path/to/repo
+repo-context repo list
+repo-context index <repo-id-or-path>
+repo-context vector-index <repo-id-or-path> --limit 5000
+repo-context verify <repo-id-or-path>
+repo-context validate beta --markdown
+repo-context validate beta --markdown --strict
+repo-context serve stdio
+```
+
+Language smoke tests:
+
+```bash
+repo-context validate tsjs <repo-id-or-path> --symbol <symbol> --markdown
+repo-context validate go <repo-id-or-path> --symbol <symbol> --markdown
+repo-context go-analyze <repo-id-or-path> --symbol Type.Method --limit 30
+```
+
+Example Go exact method analysis:
+
+```bash
+repo-context go-analyze <go-repo-id> --symbol RateLimiter.Limit --limit 30
+```
+
+`go-analyze` uses Go export data when available and can return typed definitions plus real method wiring references.
+
+## MCP Tools
+
+Common orientation:
+
+- `list_repos`
+- `repo_health_report`
+- `validation_report`
+- `language_coverage`
+- `repo_map`
+- `index_status`
+
+Retrieval:
+
+- `search_code`
+- `get_span`
+- `continue_span`
+- `hybrid_search`
+- `hybrid_context_pack`
+- `context_report`
+- `pack_decision_trace`
+
+Graph and impact:
+
+- `dependency_map`
+- `who_uses`
+- `reference_context`
+- `impact_context`
+- `task_context`
+- `debug_trace_pack`
+- `wiring_search`
+- `go_analyze`
+
+Vector and model layer:
+
+- `vector_status`
+- `vector_index`
+- `vector_probe`
+- `embedding_provider_status`
+- `local_model_status`
+- `context_summary`
+- `rerank_context`
+
+Tool authoring:
+
+- `mcp_tool_scaffold`
+- `mcp_tool_validate`
+- `tool_usage_examples`
+
+## Example Agent Prompts
+
+Architecture review:
+
+```text
+Use repo-context MCP. List repositories, run repo_health_report for the target repo,
+then use hybrid_context_pack for "evaluate the billing/invoice architecture".
+Report critical files, missing context, token budget status, and whether local file
+browsing is still needed.
+```
+
+Go wiring:
+
+```text
+Use repo-context MCP. Investigate how RateLimiter.Limit is wired.
+Start with go_analyze for RateLimiter.Limit, then use wiring_search and
+reference_context for source-backed spans. Report any remaining uncertainty.
+```
+
+Debug trace:
+
+```text
+Use repo-context MCP. Build a debug_trace_pack for this bug:
+"invoice status changes in the UI do not persist after refresh".
+Name likely source-of-truth files, mutation paths, truncated critical files,
+and recommended follow-up calls.
 ```
 
 ## Qdrant
 
-Qdrant is optional but recommended for vector retrieval.
+Qdrant is optional but recommended.
 
 Expected local endpoint:
 
@@ -88,104 +314,138 @@ Smoke check:
 curl http://127.0.0.1:6333/collections
 ```
 
-If Qdrant is unavailable, SQLite search and source spans still work; vector quality will be limited.
+If Qdrant is unavailable, SQLite search and source spans still work. Vector retrieval quality will be limited.
 
-## MCP
+## Embeddings And Local Models
 
-Claude Code:
+Default setup uses deterministic hashing so the system works offline. This is useful for infrastructure validation, but it is not high-quality semantic retrieval.
 
-```bash
-claude mcp add --transport stdio repo-context -- /path/to/repo-context --home /path/to/repo-context-home serve stdio
+For better semantic search, configure an embedding provider during setup:
+
+```text
+Embedding provider: openai_compatible
+Embedding URL: http://127.0.0.1:11434/v1
+Embedding model: nomic-ai/CodeRankEmbed
 ```
 
-Codex:
+or:
 
-```toml
-[mcp_servers.repo_context]
-command = "/path/to/repo-context"
-args = ["--home", "/path/to/repo-context-home", "serve", "stdio"]
+```text
+Embedding provider: ollama
+Embedding URL: http://127.0.0.1:11434
+Embedding model: nomic-embed-text
 ```
+
+The coder layer is optional. When enabled, it can support local summaries and reranking. Exact source, SQLite, Git metadata, and spans remain the source of truth.
 
 ## Validation
 
-Release readiness:
+Run:
 
 ```bash
-target/debug/repo-context version
-target/debug/repo-context --home ~/.repo-context validate beta --markdown
-target/debug/repo-context --home ~/.repo-context validate beta --markdown --strict
+repo-context doctor
+repo-context validate beta --markdown
+repo-context validate beta --markdown --strict
 ```
 
-TypeScript / JavaScript smoke:
+Validation reports use:
 
-```bash
-target/debug/repo-context --home ~/.repo-context validate tsjs <repo-id-or-path> --symbol <symbol> --markdown
-```
+- `PASS`: ready
+- `WARN`: usable with caveats
+- `FAIL`: fix before trusted handoff
 
-Go smoke:
+Strict validation checks:
 
-```bash
-target/debug/repo-context --home ~/.repo-context validate go <repo-id-or-path> --symbol <symbol> --markdown
-target/debug/repo-context --home ~/.repo-context go-analyze <repo-id-or-path> --symbol <symbol> --limit 20
-target/debug/repo-context --home ~/.repo-context go-analyze <repo-id-or-path> --symbol RateLimiter.Limit --limit 30
-```
-
-`go-analyze` accepts exact method queries such as `Type.Method` and uses typed facts plus package-aware AST recovery to find common constructor-to-method wiring like `rl := oauth.NewRateLimiter(...)` followed by `rl.Limit(...)`.
-
-Single-repo readiness:
-
-```bash
-target/debug/repo-context --home ~/.repo-context verify <repo-id-or-path>
-```
-
-`verify` prints `readiness`, required `next_action` lines, and lower-priority `optional_next_action` refresh hints.
-
-`WARN` can be beta-usable when the warning is explicit and expected. `FAIL` should block trusted handoff.
-Use `--strict` before sharing with external beta developers; it turns release-blocking caveats such as high-risk indexed security findings or missing primary language baselines into failing gates. Strict security failures include remediation commands to add ignores, untrack sensitive files, reindex, vector-index, and rerun strict validation.
+- docs present
+- Qdrant reachable when vector validation is expected
+- critical MCP tools available
+- indexed security risk
+- language baseline readiness
+- repo freshness
+- worktree dirtiness
 
 ## Beta Bundle
 
-Create a shareable folder with the binary, docs, generated beta README, and checksums:
+Create a shareable beta folder:
 
 ```bash
-target/debug/repo-context --home ~/.repo-context bundle beta /tmp/repo-context-beta
-target/debug/repo-context bundle verify /tmp/repo-context-beta
-target/debug/repo-context --home ~/.repo-context bundle self-test /tmp/repo-context-beta
-target/debug/repo-context --home ~/.repo-context bundle self-test /tmp/repo-context-beta --strict
+repo-context bundle beta /tmp/repo-context-beta
+repo-context bundle verify /tmp/repo-context-beta
+repo-context bundle self-test /tmp/repo-context-beta --strict
 ```
 
-The generated `README-beta.md` tells beta developers exactly what to run and paste back. The bundle also includes generated `BASELINES.md`, `VALIDATION.md`, `FEEDBACK.md`, `LANGUAGE-SMOKE.md`, `LIMITATIONS.md`, and `MCP-PROMPTS.md` artifacts from the source machine.
+The bundle includes:
 
-## Important Docs
+- binary
+- checksums
+- beta README
+- validation snapshot
+- baseline summary
+- feedback template
+- language smoke guide
+- MCP prompt pack
+- limitations
 
-- [01-purpose-goal-application-example.md](01-purpose-goal-application-example.md)
-- [02-techstack.md](02-techstack.md)
-- [03-available-data-structures.md](03-available-data-structures.md)
-- [07-claude-validation-prompts.md](07-claude-validation-prompts.md)
-- [08-release-install-checklist.md](08-release-install-checklist.md)
-- [09-v0.1-release-runbook.md](09-v0.1-release-runbook.md)
-- [10-v0.1-release-notes.md](10-v0.1-release-notes.md)
-- [11-beta-handoff.md](11-beta-handoff.md)
-- [CONTRIBUTING.md](CONTRIBUTING.md)
-- [SECURITY.md](SECURITY.md)
+## Security Model
 
-## Development Checks
+`repo-context` is local-first and indexes source code, so security hygiene matters.
+
+Before sharing output:
+
+- run `repo-context validate beta --markdown --strict`
+- review `.env` and secret warnings
+- avoid publishing private source snippets
+- avoid indexing generated/heavy folders
+- prefer `repo init-gitignore` before first index
+
+Read [SECURITY.md](SECURITY.md) before reporting sensitive issues.
+
+## Documentation
+
+- [Purpose, Goal, Application Example](01-purpose-goal-application-example.md)
+- [Tech Stack](02-techstack.md)
+- [Available Data Structures](03-available-data-structures.md)
+- [Deployment](04-deployment.md)
+- [Claude Validation Prompts](07-claude-validation-prompts.md)
+- [Release Install Checklist](08-release-install-checklist.md)
+- [v0.1 Release Runbook](09-v0.1-release-runbook.md)
+- [v0.1 Release Notes](10-v0.1-release-notes.md)
+- [Beta Handoff](11-beta-handoff.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security](SECURITY.md)
+
+## Development
 
 ```bash
 cargo fmt --check
 cargo test
-cargo build
+cargo build --release
 ```
 
-## Feedback
+Recommended release check:
 
-Use the issue templates for beta reports and bugs:
+```bash
+repo-context validate beta --markdown --strict
+repo-context bundle beta /tmp/repo-context-beta
+repo-context bundle verify /tmp/repo-context-beta
+repo-context bundle self-test /tmp/repo-context-beta --strict
+```
 
-- [.github/ISSUE_TEMPLATE/beta-feedback.md](.github/ISSUE_TEMPLATE/beta-feedback.md)
-- [.github/ISSUE_TEMPLATE/bug-report.md](.github/ISSUE_TEMPLATE/bug-report.md)
+## Contributing
 
-For sensitive reports, read [SECURITY.md](SECURITY.md) first and avoid posting secrets or private source publicly.
+Good contributions improve:
+
+- retrieval accuracy
+- token efficiency
+- parser coverage
+- graph quality
+- language-specific validation
+- security checks
+- MCP ergonomics
+- editor setup
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)
