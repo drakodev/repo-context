@@ -2122,7 +2122,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "who_uses",
-            "description": "Find graph edges that mention a symbol, module, or resolved target path, including indexed import/export edges, TS/JS references, and first-pass Go same-file references.",
+            "description": "Find graph edges that mention a symbol, module, or resolved target path, including indexed import/export edges, TS/JS references, Go package-aware imports, same-file references, and common inferred receiver-method references.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -7465,7 +7465,7 @@ fn benchmark_suite_notes(suite: &str) -> Vec<&'static str> {
     match suite {
         "go" | "golang" => vec![
             "Go suite is beta: symbols, imports, same-file refs, AST fallback, lexical fallback, and vector context are expected to work.",
-            "Cross-file Go method/type resolution is not compiler-aware yet; wiring tasks should use wiring_search, grep_ast, and search_code as follow-ups.",
+            "Go package-aware imports and common inferred receiver-method references are indexed; full type-checker resolution is not enabled, so unresolved wiring should use wiring_search, grep_ast, and search_code as follow-ups.",
             "A PASS means the pack is good enough for beta agent comparison, not that every Go call site is compiler-resolved.",
         ],
         "ts_js" | "typescript" | "javascript" => vec![
@@ -7520,12 +7520,12 @@ fn benchmark_scenario_caveats(suite: &str, scenario: &BenchmarkScenario) -> Vec<
     match suite {
         "go" | "golang" if scenario.name.contains("wiring") || scenario.intent == "debug" => {
             vec![
-                "Go cross-file method/type references are first-pass and not compiler-aware.",
+                "Go package-aware imports and common inferred receiver-method references are indexed, but full type-checker resolution is not enabled.",
                 "Zero cross-file who_uses matches should not be treated as unused code without running wiring_search or lexical/AST fallback.",
             ]
         }
         "go" | "golang" => vec![
-            "Go graph coverage currently favors imports and same-file references; use AST and lexical fallback for cross-file call wiring.",
+            "Go graph coverage includes package-aware imports, same-file references, and common inferred receiver-method references; use AST and lexical fallback for unresolved call wiring.",
         ],
         _ => Vec::new(),
     }
@@ -8942,7 +8942,7 @@ fn reference_filter_guidance(
                 .any(|edge| edge.language.as_deref() == Some("go"))
             {
                 warnings.push(
-                    "Go reference indexing is first-pass: same-file references are indexed, but cross-file method/type resolution is not yet compiler-aware"
+                    "Go reference indexing is package-aware for imports and common inferred receiver-method calls; full type-checker method/type resolution is not enabled yet"
                         .to_string(),
                 );
                 recommended_next_calls
@@ -8965,7 +8965,7 @@ fn go_reference_next_calls(repo_id: &str, query: &str) -> Vec<Value> {
         calls.push(json!({
             "tool": "grep_ast",
             "priority": "recommended",
-            "reason": "Go cross-file method/type references are not compiler-aware yet; structural method-call search can find receiver call sites",
+            "reason": "Go type-checker-level method/type references may still be unresolved; structural method-call search can find receiver call sites",
             "arguments": {
                 "repo_id": repo_id,
                 "language": "go",
@@ -8990,7 +8990,7 @@ fn go_reference_next_calls(repo_id: &str, query: &str) -> Vec<Value> {
     calls.push(json!({
         "tool": "search_code",
         "priority": "fallback",
-        "reason": "Lexical fallback for Go wiring until cross-file method/type resolution is compiler-aware",
+        "reason": "Lexical fallback for Go wiring that package-aware imports and inferred receiver-method edges do not resolve",
         "arguments": {
             "repo_id": repo_id,
             "query": query,
@@ -9239,7 +9239,7 @@ fn wiring_search_summary(
     let lexical_matches = value_array_len(lexical_fallback, "results");
     let mut limitations = Vec::<String>::new();
     if matches!(language, Some("go" | "golang")) {
-        limitations.push("Go cross-file method/type resolution is first-pass and not compiler-aware; structural and lexical fallbacks are part of the expected workflow.".to_string());
+        limitations.push("Go package-aware imports and common inferred receiver-method references are indexed, but full type-checker resolution is not enabled; structural and lexical fallbacks are part of the expected workflow.".to_string());
     }
     if graph_matches == 0 && same_file_matches > 0 {
         limitations.push(
@@ -16672,7 +16672,7 @@ mod tests {
         );
         assert!(benchmark_suite_notes("go")
             .iter()
-            .any(|note| note.contains("not compiler-aware")));
+            .any(|note| note.contains("full type-checker resolution is not enabled")));
         let wiring = scenarios
             .iter()
             .find(|scenario| scenario.name == "receiver method wiring")

@@ -6,10 +6,12 @@ use crate::registry::RepositoryRecord;
 use crate::repo::{git_blob_sha, git_head, git_ls_files};
 use crate::Result;
 use rusqlite::{params, Connection};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SMALL_FILE_LINE_LIMIT: usize = 240;
@@ -99,6 +101,14 @@ struct ReferenceCandidate {
     target_module: String,
     target_path: Option<String>,
     definition_line: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GoPackageIndexStatus {
+    pub available: bool,
+    pub packages: usize,
+    pub resolved_import_edges: usize,
+    pub error: Option<String>,
 }
 
 pub fn index_repository(home: &ContextHome, repo: &RepositoryRecord) -> Result<IndexStats> {
@@ -205,6 +215,7 @@ pub fn index_repository(home: &ContextHome, repo: &RepositoryRecord) -> Result<I
     }
 
     resolve_workspace_package_edges(&transaction)?;
+    resolve_go_package_import_edges(&transaction, repo, indexed_at_epoch)?;
     edges_indexed += insert_go_inferred_method_edges(&transaction, repo)?;
 
     transaction.execute(
@@ -301,6 +312,7 @@ pub fn index_repository_paths(
     }
 
     resolve_workspace_package_edges(&transaction)?;
+    resolve_go_package_import_edges(&transaction, repo, indexed_at_epoch)?;
     edges_indexed += insert_go_inferred_method_edges(&transaction, repo)?;
     transaction.execute(
         "INSERT OR REPLACE INTO index_state (key, value, updated_at_epoch)
@@ -1208,6 +1220,173 @@ fn workspace_package_path_hint(target_module: &str) -> Option<String> {
         .filter(|part| !part.is_empty() && !part.starts_with('@'))
         .next()?;
     Some(format!("packages/{package_name}/"))
+}
+
+pub fn go_package_index_status(
+    home: &ContextHome,
+    repo: &RepositoryRecord,
+) -> Result<GoPackageIndexStatus> {
+    let connection = Connection::open(home.repo_index_file(&repo.repo_id))?;
+    migrate_index(&connection)?;
+    let status = index_state_value(&connection, "go_packages_status")?
+        .unwrap_or_else(|| "unavailable".to_string());
+    let packages = index_state_value(&connection, "go_packages_count")?
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    let resolved_import_edges = index_state_value(&connection, "go_resolved_import_edges")?
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    let error =
+        index_state_value(&connection, "go_packages_error")?.filter(|value| !value.is_empty());
+    Ok(GoPackageIndexStatus {
+        available: status == "available",
+        packages,
+        resolved_import_edges,
+        error,
+    })
+}
+
+fn resolve_go_package_import_edges(
+    connection: &Connection,
+    repo: &RepositoryRecord,
+    indexed_at_epoch: u64,
+) -> Result<usize> {
+    let package_map = match go_package_representative_files(repo) {
+        Ok(package_map) => package_map,
+        Err(err) => {
+            write_index_state(
+                connection,
+                "go_packages_status",
+                "unavailable",
+                indexed_at_epoch,
+            )?;
+            write_index_state(connection, "go_packages_count", "0", indexed_at_epoch)?;
+            write_index_state(
+                connection,
+                "go_resolved_import_edges",
+                "0",
+                indexed_at_epoch,
+            )?;
+            write_index_state(
+                connection,
+                "go_packages_error",
+                &truncate_state_value(&err.to_string(), 500),
+                indexed_at_epoch,
+            )?;
+            return Ok(0);
+        }
+    };
+
+    let mut resolved = 0usize;
+    for (import_path, target_path) in &package_map {
+        let changed = connection.execute(
+            "
+            UPDATE file_edges
+            SET target_path = ?1
+            WHERE repo_id = ?2
+              AND language = 'go'
+              AND edge_kind = 'import'
+              AND target_module = ?3
+              AND target_path IS NULL
+            ",
+            params![target_path, repo.repo_id, import_path],
+        )?;
+        resolved += changed;
+    }
+
+    write_index_state(
+        connection,
+        "go_packages_status",
+        "available",
+        indexed_at_epoch,
+    )?;
+    write_index_state(
+        connection,
+        "go_packages_count",
+        &package_map.len().to_string(),
+        indexed_at_epoch,
+    )?;
+    write_index_state(
+        connection,
+        "go_resolved_import_edges",
+        &resolved.to_string(),
+        indexed_at_epoch,
+    )?;
+    write_index_state(connection, "go_packages_error", "", indexed_at_epoch)?;
+    Ok(resolved)
+}
+
+fn go_package_representative_files(repo: &RepositoryRecord) -> Result<BTreeMap<String, String>> {
+    let output = Command::new("go")
+        .args(["list", "-json", "./..."])
+        .current_dir(&repo.canonical_path)
+        .output()
+        .map_err(|err| {
+            crate::ContextError::InvalidArgument(format!("go list -json ./... failed: {err}"))
+        })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(crate::ContextError::InvalidArgument(format!(
+            "go list -json ./... exited with {}: {}",
+            output.status,
+            stderr.trim()
+        )));
+    }
+
+    let stream = serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Value>();
+    let mut packages = BTreeMap::new();
+    for value in stream {
+        let value = value.map_err(|err| {
+            crate::ContextError::InvalidArgument(format!("go list JSON parse failed: {err}"))
+        })?;
+        let Some(import_path) = value.get("ImportPath").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(dir) = value.get("Dir").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(go_files) = value.get("GoFiles").and_then(Value::as_array) else {
+            continue;
+        };
+        let Some(first_go_file) = go_files.iter().filter_map(Value::as_str).next() else {
+            continue;
+        };
+        let package_file = Path::new(dir).join(first_go_file);
+        let Ok(relative_path) = package_file.strip_prefix(&repo.canonical_path) else {
+            continue;
+        };
+        let relative_path = relative_path.to_string_lossy().replace('\\', "/");
+        packages.insert(import_path.to_string(), relative_path);
+    }
+    Ok(packages)
+}
+
+fn write_index_state(
+    connection: &Connection,
+    key: &str,
+    value: &str,
+    updated_at_epoch: u64,
+) -> Result<()> {
+    connection.execute(
+        "INSERT OR REPLACE INTO index_state (key, value, updated_at_epoch)
+         VALUES (?1, ?2, ?3)",
+        params![key, value, updated_at_epoch],
+    )?;
+    Ok(())
+}
+
+fn index_state_value(connection: &Connection, key: &str) -> Result<Option<String>> {
+    let mut statement = connection.prepare("SELECT value FROM index_state WHERE key = ?1")?;
+    let mut rows = statement.query(params![key])?;
+    if let Some(row) = rows.next()? {
+        Ok(Some(row.get(0)?))
+    } else {
+        Ok(None)
+    }
+}
+
+fn truncate_state_value(value: &str, max_chars: usize) -> String {
+    value.chars().take(max_chars).collect()
 }
 
 fn insert_go_inferred_method_edges(

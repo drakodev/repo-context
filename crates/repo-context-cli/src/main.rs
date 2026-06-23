@@ -3,7 +3,7 @@ use repo_context_core::config::ensure_default_config;
 use repo_context_core::doctor::run_doctor;
 use repo_context_core::fs_layout::ContextHome;
 use repo_context_core::graph::{dependency_map, who_uses};
-use repo_context_core::index::index_repository;
+use repo_context_core::index::{go_package_index_status, index_repository};
 use repo_context_core::merkle::repo_merkle_tree;
 use repo_context_core::parser::language_for_path;
 use repo_context_core::registry::{add_repository, list_repositories, RepositoryRecord};
@@ -1062,7 +1062,7 @@ fn validate_go(home: &ContextHome, args: &[String]) -> Result<()> {
         }
         println!("overall {verdict}");
         if warn && !fail {
-            println!("note: WARN means usable with explicit Go caveats; cross-file method/type resolution is not compiler-aware yet.");
+            println!("note: WARN means usable with explicit Go caveats; package-aware imports and inferred receiver methods are indexed, but full Go type-checker resolution is not enabled yet.");
         }
     }
 
@@ -1140,6 +1140,34 @@ fn validate_go_repository(
         ),
     });
 
+    let go_package_status = go_package_index_status(home, repo).ok();
+    checks.push(match &go_package_status {
+        Some(status) if status.available => ValidationCheck {
+            level: ValidationLevel::Pass,
+            name: "go package index".to_string(),
+            detail: format!(
+                "go_list=available packages={} resolved_import_edges={}",
+                status.packages, status.resolved_import_edges
+            ),
+        },
+        Some(status) => ValidationCheck {
+            level: ValidationLevel::Warn,
+            name: "go package index".to_string(),
+            detail: format!(
+                "go_list=unavailable packages={} resolved_import_edges={} error={}",
+                status.packages,
+                status.resolved_import_edges,
+                status.error.as_deref().unwrap_or("unknown")
+            ),
+        },
+        None => ValidationCheck {
+            level: ValidationLevel::Warn,
+            name: "go package index".to_string(),
+            detail: "status unavailable; reindex with Go installed for package-aware imports"
+                .to_string(),
+        },
+    });
+
     let representative_path = explicit_path
         .map(ToString::to_string)
         .or_else(|| first_go_search_path(&lexical))
@@ -1189,7 +1217,7 @@ fn validate_go_repository(
         },
         name: "go same-file refs".to_string(),
         detail: format!(
-            "symbol={} cross_file={} same_file={} caveat=cross-file method/type resolution is not compiler-aware",
+            "symbol={} cross_file={} same_file={} caveat=package-aware imports and inferred receiver methods are indexed; full Go type-checker resolution is not yet enabled",
             symbol,
             cross_file_refs.len(),
             same_file_refs.len()
@@ -1208,11 +1236,15 @@ fn validate_go_repository(
         },
         name: "go release benchmark readiness".to_string(),
         detail: format!(
-            "files={} lexical_results={} representative_path={} same_file_refs={} fallback=wiring_search+grep_ast+search_code",
+            "files={} lexical_results={} representative_path={} same_file_refs={} package_index={} fallback=wiring_search+grep_ast+search_code",
             go_files,
             lexical.len(),
             representative_path.as_deref().unwrap_or("none"),
-            same_file_refs.len()
+            same_file_refs.len(),
+            go_package_status
+                .as_ref()
+                .map(|status| if status.available { "available" } else { "unavailable" })
+                .unwrap_or("unknown")
         ),
     });
 
@@ -1220,7 +1252,7 @@ fn validate_go_repository(
         level: ValidationLevel::Pass,
         name: "agent guidance".to_string(),
         detail:
-            "use MCP wiring_search first; fall back to grep_ast/search_code for Go cross-file wiring"
+            "use MCP wiring_search first; package-aware imports and inferred receiver methods are indexed, with grep_ast/search_code as fallback for unresolved Go wiring"
                 .to_string(),
     });
 
@@ -2116,7 +2148,7 @@ fn render_validation_markdown(
     out.push_str("## Beta Reviewer Notes\n\n");
     out.push_str("- Paste this report with the agent prompt used.\n");
     out.push_str("- Treat security warnings and generated/heavy indexing warnings as high-signal feedback.\n");
-    out.push_str("- For Go wiring gaps, prefer `wiring_search`, `grep_ast`, and `search_code` until compiler-aware cross-file method resolution lands.\n");
+    out.push_str("- For Go wiring gaps, prefer `wiring_search`, `grep_ast`, and `search_code`; package-aware imports and common inferred receiver-method edges are indexed, but full type-checker resolution is not enabled yet.\n");
     out
 }
 
@@ -2623,7 +2655,7 @@ fn language_capability_check(languages: &[(String, usize)]) -> ValidationCheck {
         notes.push("ts/js graph=strong");
     }
     if names.iter().any(|language| *language == "go") {
-        notes.push("go graph=imports+same-file-refs fallback=wiring_search/grep_ast/search_code");
+        notes.push("go graph=package-aware-imports+same-file-refs+inferred-method-refs fallback=wiring_search/grep_ast/search_code");
     }
     if names.iter().any(|language| *language == "rust") {
         notes.push("rust graph=ast/symbol baseline");
@@ -4426,13 +4458,13 @@ Pass criteria:
 
 Expected strengths:
 
-- Go symbols, receiver methods, structs, functions, imports, AST chunks, and same-file references
+- Go symbols, receiver methods, structs, functions, package-aware imports, AST chunks, same-file references, and common inferred receiver-method references
 - `wiring_search`, `grep_ast`, and `search_code` act as the release-safe fallback for wiring questions
 - `who_uses` warns when `cross_file_only=true` hides same-file matches
 
 Known caveat:
 
-- Go cross-file method/type reference resolution is first-pass and not compiler-aware yet. Do not treat an empty cross-file `who_uses` result as proof that Go code is unused.
+- Go package imports and common receiver-method wiring are indexed, but full Go type-checker resolution is not enabled yet. Do not treat an empty cross-file `who_uses` result as proof that Go code is unused.
 
 CLI smoke:
 
@@ -4458,7 +4490,7 @@ Pass criteria:
 - same-file reference lookup is visible with `cross_file_only=false`
 - default cross-file lookup returns warnings and recommended next calls instead of silent empties
 - wiring fallback finds plausible route/server/service wiring without opening the whole repo
-- validation report states the compiler-aware cross-file caveat plainly
+- validation report states the Go package-aware/import/type-checker caveat plainly
 
 ## Agent Comparison
 
@@ -4514,8 +4546,8 @@ Recommended recovery:
 
 ## Go References
 
-- Go symbols, imports, structs, functions, receiver methods, chunks, and same-file references are supported.
-- Go cross-file method/type resolution is first-pass and not compiler-aware yet.
+- Go symbols, package-aware imports, structs, functions, receiver methods, chunks, same-file references, and common inferred receiver-method edges are supported.
+- Full Go type-checker resolution is not enabled yet; unresolved method/type wiring still needs structural or lexical fallback.
 - An empty cross-file `who_uses` result must not be treated as proof that Go code is unused.
 
 Preferred Go workflow:
@@ -4637,7 +4669,7 @@ Required workflow:
 3. Run who_uses with cross_file_only=true and then cross_file_only=false.
 4. If cross-file references are empty or warned, use wiring_search, grep_ast, and search_code.
 5. Explain same-file references separately from cross-file wiring.
-6. State the Go limitation: cross-file method/type resolution is not compiler-aware yet.
+6. State the Go limitation: package-aware imports and common inferred receiver-method edges exist, but full Go type-checker resolution is not enabled yet.
 
 Do not treat an empty Go cross-file who_uses result as proof that the symbol is unused.
 ```
@@ -5142,7 +5174,7 @@ README-beta.md\tsha256={}\tbytes={}
 
         assert!(markdown.contains("# repo-context Beta Limitations"));
         assert!(markdown.contains("Deterministic hashing embeddings"));
-        assert!(markdown.contains("Go cross-file method/type resolution"));
+        assert!(markdown.contains("Full Go type-checker resolution"));
         assert!(markdown.contains("Security Remediation Commands"));
         assert!(markdown.contains("validate beta --markdown --strict"));
     }
@@ -5155,7 +5187,7 @@ README-beta.md\tsha256={}\tbytes={}
         assert!(markdown.contains("TypeScript / JavaScript Architecture Prompt"));
         assert!(markdown.contains("Go Wiring Prompt"));
         assert!(markdown.contains("Repo-Context vs Local File Comparison Prompt"));
-        assert!(markdown.contains("cross-file method/type resolution is not compiler-aware"));
+        assert!(markdown.contains("full Go type-checker resolution is not enabled"));
         assert!(markdown.contains("hybrid_context_pack"));
     }
 

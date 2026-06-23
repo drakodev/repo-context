@@ -27,13 +27,13 @@ v0.1 is a beta-quality local binary.
 Strongest current surfaces:
 
 - TypeScript / JavaScript: symbols, imports, exports, reference graph, hybrid context packs
-- Go: symbols, imports, same-file references, AST fallback, lexical fallback, `wiring_search`
+- Go: symbols, package-aware imports, same-file references, inferred receiver-method edges, AST fallback, lexical fallback, `wiring_search`
 - Rust/Python/C/C++/Java: early chunk/symbol/AST-grep support
 - Qdrant: local vector store integration
 - Embedding layer: deterministic fallback plus OpenAI-compatible provider wiring
 - Coder layer: optional/local-model path planned; disabled is acceptable for v0.1
 
-Known Go caveat: cross-file method/type resolution is not compiler-aware yet. Use `wiring_search`, `grep_ast`, and `search_code` for Go wiring questions.
+Known Go caveat: package-aware imports and common receiver-method wiring are indexed, but full Go type-checker resolution is not enabled yet. Use `wiring_search`, `grep_ast`, and `search_code` for unresolved Go wiring questions.
 
 ## Build
 
