@@ -2880,6 +2880,16 @@ fn release_baseline_checks_for_languages(
         .iter()
         .any(|(language, _)| matches!(language.as_str(), "typescript" | "javascript"));
     let has_go = languages.iter().any(|(language, _)| language == "go");
+    let all_code = languages
+        .iter()
+        .filter(|(language, _)| {
+            matches!(
+                language.as_str(),
+                "typescript" | "javascript" | "go" | "rust" | "python" | "c" | "cpp" | "java"
+            )
+        })
+        .map(|(_, count)| *count)
+        .sum::<usize>();
     let total_code = languages
         .iter()
         .filter(|(language, _)| matches!(language.as_str(), "typescript" | "javascript" | "go"))
@@ -2895,12 +2905,16 @@ fn release_baseline_checks_for_languages(
         .filter(|(language, _)| matches!(language.as_str(), "typescript" | "javascript"))
         .map(|(_, count)| *count)
         .sum::<usize>();
+    let go_significant =
+        go_count >= 5 && go_count.saturating_mul(100) >= all_code.saturating_mul(10);
+    let tsjs_significant =
+        tsjs_count >= 5 && tsjs_count.saturating_mul(100) >= all_code.saturating_mul(10);
     let go_primary = go_count.saturating_mul(100) >= total_code.saturating_mul(60);
     let tsjs_primary = tsjs_count.saturating_mul(100) >= total_code.saturating_mul(60);
     let balanced = total_code > 0 && !go_primary && !tsjs_primary;
     let mut checks = Vec::new();
 
-    if has_go && (go_primary || balanced || !has_tsjs) {
+    if go_significant && (go_primary || balanced || !tsjs_significant) {
         checks.push(release_baseline_check(
             "go retrieval baseline",
             baselines,
@@ -2908,7 +2922,7 @@ fn release_baseline_checks_for_languages(
             "run retrieval_baseline_save suite=go name=go-beta-golden token_budget=8000",
         ));
     }
-    if has_tsjs && (tsjs_primary || balanced || !has_go) {
+    if tsjs_significant && (tsjs_primary || balanced || !go_significant) {
         checks.push(release_baseline_check(
             "ts/js retrieval baseline",
             baselines,
@@ -2916,7 +2930,7 @@ fn release_baseline_checks_for_languages(
             "run retrieval_baseline_save suite=ts_js or suite=default after a clean TS/JS benchmark",
         ));
     }
-    if has_go && has_tsjs && !balanced {
+    if go_significant && tsjs_significant && !balanced {
         let secondary = if go_primary { "ts/js" } else { "go" };
         checks.push(ValidationCheck {
             level: ValidationLevel::Pass,
@@ -2925,7 +2939,27 @@ fn release_baseline_checks_for_languages(
                 .to_string(),
         });
     }
-    if !has_go && !has_tsjs && !baselines.is_empty() {
+    if has_go && !go_significant {
+        checks.push(ValidationCheck {
+            level: ValidationLevel::Pass,
+            name: "go secondary baseline".to_string(),
+            detail: format!(
+                "optional because Go is a support language in this repo: go_files={} code_files={}",
+                go_count, all_code
+            ),
+        });
+    }
+    if has_tsjs && !tsjs_significant {
+        checks.push(ValidationCheck {
+            level: ValidationLevel::Pass,
+            name: "ts/js secondary baseline".to_string(),
+            detail: format!(
+                "optional because TS/JS is a support language in this repo: tsjs_files={} code_files={}",
+                tsjs_count, all_code
+            ),
+        });
+    }
+    if !go_significant && !tsjs_significant && !baselines.is_empty() {
         checks.push(ValidationCheck {
             level: ValidationLevel::Pass,
             name: "retrieval baselines".to_string(),
