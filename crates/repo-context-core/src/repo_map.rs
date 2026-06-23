@@ -340,7 +340,19 @@ fn count_rows(connection: &Connection, table: &str) -> Result<usize> {
 
 pub fn role_for_path(path: &str) -> &'static str {
     let file_name = path.rsplit('/').next().unwrap_or(path);
-    if path.contains("apps/gateway/src/routes/") || path.contains(".routes.") {
+    if path.contains("apps/portal/src/routes/") || path.contains("/pages/") {
+        "page"
+    } else if path.contains("apps/gateway/src/routes/")
+        || path.contains("/routes/")
+        || path.contains("/app/api/")
+        || path.contains(".routes.")
+        || path.contains(".router.")
+        || path.contains(".controller.")
+        || matches!(
+            file_name,
+            "route.ts" | "route.js" | "route.tsx" | "route.jsx"
+        )
+    {
         "route"
     } else if path.contains("/models/") || path.contains(".model.") {
         "model"
@@ -353,8 +365,6 @@ pub fn role_for_path(path: &str) -> &'static str {
         "hook"
     } else if path.contains("/components/") {
         "component"
-    } else if path.contains("apps/portal/src/routes/") || path.contains("/pages/") {
-        "page"
     } else if path.contains("/tests/") || path.contains(".test.") || path.contains(".spec.") {
         "test"
     } else if matches!(
@@ -400,6 +410,18 @@ mod tests {
         assert_eq!(
             parse_dirty_path("R  old.rs -> crates/new.rs"),
             Some("crates/new.rs".to_string())
+        );
+    }
+
+    #[test]
+    fn role_for_path_recognizes_common_framework_routes() {
+        assert_eq!(role_for_path("src/routes/users.ts"), "route");
+        assert_eq!(role_for_path("src/users.controller.ts"), "route");
+        assert_eq!(role_for_path("src/users.router.js"), "route");
+        assert_eq!(role_for_path("app/api/users/route.ts"), "route");
+        assert_eq!(
+            role_for_path("apps/portal/src/routes/_auth/users/index.tsx"),
+            "page"
         );
     }
 }

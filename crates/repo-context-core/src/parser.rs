@@ -644,6 +644,7 @@ impl LanguageAdapter for GoAdapter {
     fn extract_symbols(&self, content: &str) -> Vec<ParsedSymbol> {
         let mut symbols = Vec::new();
         let mut block_kind = None::<&'static str>;
+        let mut last_type = None::<(String, &'static str)>;
 
         for (index, line) in content.lines().enumerate() {
             let line_number = index + 1;
@@ -665,10 +666,34 @@ impl LanguageAdapter for GoAdapter {
             }
 
             if let Some((kind, name)) = go_symbol_from_line(trimmed, block_kind) {
+                if matches!(kind, "struct" | "interface") {
+                    last_type = Some((name.clone(), kind));
+                }
                 symbols.push(parsed_symbol(kind, name, trimmed, line_number));
             }
             if let Some(name) = go_route_symbol_from_line(trimmed) {
                 symbols.push(parsed_symbol("route", name, trimmed, line_number));
+            }
+            if let Some(name) = go_test_symbol_from_line(trimmed) {
+                symbols.push(parsed_symbol("test", name, trimmed, line_number));
+            }
+            if let Some(name) = go_test_fixture_symbol_from_line(trimmed) {
+                symbols.push(parsed_symbol("test_fixture", name, trimmed, line_number));
+            }
+            if let Some(name) = go_implementation_assertion_from_line(trimmed) {
+                symbols.push(parsed_symbol("implementation", name, trimmed, line_number));
+            }
+            if let Some((type_name, kind)) = last_type.as_ref() {
+                if *kind == "interface" {
+                    if let Some(method) = go_interface_method_from_line(trimmed) {
+                        symbols.push(parsed_symbol(
+                            "interface_method",
+                            format!("{type_name}.{method}"),
+                            trimmed,
+                            line_number,
+                        ));
+                    }
+                }
             }
         }
         symbols
@@ -929,14 +954,41 @@ fn go_import_default_name(target_module: &str) -> Option<String> {
 }
 
 fn go_route_symbol_from_line(line: &str) -> Option<String> {
+    if let Some(method) = go_quoted_arg_after(line, ".Method(", 0) {
+        if let Some(path) =
+            go_quoted_arg_after(line, ".Method(", 1).filter(|path| path.starts_with('/'))
+        {
+            return Some(format!("{} {}", method.to_ascii_uppercase(), path));
+        }
+    }
+    if let Some(method) = go_quoted_arg_after(line, ".MethodFunc(", 0) {
+        if let Some(path) =
+            go_quoted_arg_after(line, ".MethodFunc(", 1).filter(|path| path.starts_with('/'))
+        {
+            return Some(format!("{} {}", method.to_ascii_uppercase(), path));
+        }
+    }
     let route_methods = [
         "GET",
         "POST",
         "PUT",
         "PATCH",
         "DELETE",
+        "CONNECT",
         "OPTIONS",
         "HEAD",
+        "Get",
+        "Post",
+        "Put",
+        "Patch",
+        "Delete",
+        "Connect",
+        "Options",
+        "Head",
+        "Any",
+        "Match",
+        "Mount",
+        "Route",
         "HandleFunc",
         "Handle",
     ];
@@ -947,25 +999,109 @@ fn go_route_symbol_from_line(line: &str) -> Option<String> {
                 "Handle" | "HandleFunc" => "HANDLE",
                 value => value,
             };
-            return Some(format!("{normalized_method} {path}"));
+            return Some(format!("{} {path}", normalized_method.to_ascii_uppercase()));
         }
     }
-    go_quoted_first_arg_after(line, "http.HandleFunc(").map(|path| format!("HANDLE {path}"))
+    go_quoted_first_arg_after(line, "http.HandleFunc(")
+        .or_else(|| go_quoted_first_arg_after(line, "http.Handle("))
+        .map(|path| format!("HANDLE {path}"))
 }
 
 fn go_quoted_first_arg_after(line: &str, needle: &str) -> Option<String> {
+    go_quoted_arg_after(line, needle, 0).filter(|path| path.starts_with('/'))
+}
+
+fn go_quoted_arg_after(line: &str, needle: &str, arg_index: usize) -> Option<String> {
     let start = line.find(needle)? + needle.len();
-    let rest = &line[start..];
-    let quote = rest.chars().find(|ch| *ch == '"' || *ch == '`')?;
-    let quote_start = rest.find(quote)? + quote.len_utf8();
-    let after_quote = &rest[quote_start..];
-    let quote_end = after_quote.find(quote)?;
-    let path = &after_quote[..quote_end];
-    if path.starts_with('/') {
-        Some(path.to_string())
+    let mut rest = &line[start..];
+    for index in 0..=arg_index {
+        let quote = rest.chars().find(|ch| *ch == '"' || *ch == '`')?;
+        let quote_start = rest.find(quote)? + quote.len_utf8();
+        let after_quote = &rest[quote_start..];
+        let quote_end = after_quote.find(quote)?;
+        let value = &after_quote[..quote_end];
+        if index == arg_index {
+            return Some(value.to_string());
+        }
+        rest = &after_quote[quote_end + quote.len_utf8()..];
+    }
+    None
+}
+
+fn go_test_symbol_from_line(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("func ")?;
+    let name = symbol_name_from_rest(rest)?;
+    if name.starts_with("Test") || name.starts_with("Benchmark") || name.starts_with("Example") {
+        Some(name)
     } else {
         None
     }
+}
+
+fn go_test_fixture_symbol_from_line(line: &str) -> Option<String> {
+    if line.contains("suite.Run(") {
+        return Some("testify suite".to_string());
+    }
+    if line.contains("mock.Mock") {
+        return Some("testify mock".to_string());
+    }
+    if let Some(rest) = line.strip_prefix("type ") {
+        let name = symbol_name_from_rest(rest)?;
+        if name.starts_with("Mock") || name.ends_with("Mock") {
+            return Some(format!("mock {name}"));
+        }
+    }
+    let Some((left, right)) = line.split_once(":=") else {
+        return None;
+    };
+    let name = left.trim();
+    if name == "tests" && right.contains("[]struct") {
+        Some("table tests".to_string())
+    } else {
+        None
+    }
+}
+
+fn go_implementation_assertion_from_line(line: &str) -> Option<String> {
+    if !line.starts_with("var _ ") || !line.contains(" = ") {
+        return None;
+    }
+    let rest = line.strip_prefix("var _ ")?.trim();
+    let (interface_name, assigned) = rest.split_once(" = ")?;
+    let concrete = assigned
+        .trim()
+        .trim_start_matches("(*")
+        .trim_start_matches('&')
+        .trim_start_matches('*')
+        .split(|ch: char| matches!(ch, ')' | '{' | '('))
+        .next()?
+        .trim();
+    if interface_name.is_empty() || concrete.is_empty() {
+        None
+    } else {
+        Some(format!("{concrete} implements {}", interface_name.trim()))
+    }
+}
+
+fn go_interface_method_from_line(line: &str) -> Option<String> {
+    if line.starts_with("type ") || line.starts_with("func ") || line.contains(" struct") {
+        return None;
+    }
+    let before_paren = line.split('(').next()?.trim();
+    if is_go_identifier(before_paren) {
+        Some(before_paren.to_string())
+    } else {
+        None
+    }
+}
+
+fn is_go_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first == '_' || first.is_ascii_alphabetic())
+        && chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
 }
 
 fn is_go_major_version_suffix(value: &str) -> bool {
@@ -980,20 +1116,73 @@ fn is_route_line(line: &str) -> bool {
         || line.contains(".put(")
         || line.contains(".delete(")
         || line.contains(".patch(")
+        || line.contains(".options(")
+        || line.contains(".head(")
+        || line.contains(".all(")
+        || line.contains(".use(")
+        || line.starts_with("@Controller(")
+        || line.starts_with("@Get(")
+        || line.starts_with("@Post(")
+        || line.starts_with("@Put(")
+        || line.starts_with("@Patch(")
+        || line.starts_with("@Delete(")
+        || line.starts_with("export async function GET")
+        || line.starts_with("export async function POST")
+        || line.starts_with("export async function PUT")
+        || line.starts_with("export async function PATCH")
+        || line.starts_with("export async function DELETE")
+        || line.starts_with("export function GET")
+        || line.starts_with("export function POST")
 }
 
 fn route_name_from_line(line: &str) -> Option<String> {
-    line.split('(')
-        .nth(1)
-        .and_then(|rest| rest.split(',').next())
-        .map(|value| {
-            value
-                .trim()
-                .trim_matches('"')
-                .trim_matches('\'')
-                .to_string()
-        })
-        .filter(|value| value.starts_with('/') || value == "*")
+    if let Some(rest) = line
+        .strip_prefix("export async function ")
+        .or_else(|| line.strip_prefix("export function "))
+    {
+        let method = symbol_name_from_rest(rest)?.to_ascii_uppercase();
+        if is_http_method(&method) {
+            return Some(method);
+        }
+    }
+    let raw = route_first_string_arg(line).or_else(|| {
+        line.split('(')
+            .nth(1)
+            .and_then(|rest| rest.split(',').next())
+            .map(|value| {
+                value
+                    .trim()
+                    .trim_matches('"')
+                    .trim_matches('\'')
+                    .to_string()
+            })
+    })?;
+    if raw.starts_with('/') || raw == "*" {
+        return Some(raw);
+    }
+    if line.starts_with('@') && !raw.is_empty() {
+        return Some(format!("/{raw}"));
+    }
+    None
+}
+
+fn route_first_string_arg(line: &str) -> Option<String> {
+    let start = line.find('(')? + 1;
+    let rest = &line[start..];
+    let quote = rest
+        .chars()
+        .find(|ch| *ch == '"' || *ch == '\'' || *ch == '`')?;
+    let quote_start = rest.find(quote)? + quote.len_utf8();
+    let after_quote = &rest[quote_start..];
+    let quote_end = after_quote.find(quote)?;
+    Some(after_quote[..quote_end].to_string())
+}
+
+fn is_http_method(value: &str) -> bool {
+    matches!(
+        value,
+        "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS" | "HEAD"
+    )
 }
 
 fn looks_like_c_function(line: &str) -> bool {
@@ -1111,6 +1300,10 @@ type Store interface {
 
 type InvoiceID string
 
+type MockStore struct {
+    mock.Mock
+}
+
 func NewInvoice(id string) Invoice {
     return Invoice{ID: id}
 }
@@ -1122,8 +1315,22 @@ func (s *Service) LinkInvoice(id InvoiceID) error {
 func wireRoutes(router *gin.Engine, mux *http.ServeMux) {
     router.GET("/health", healthHandler)
     router.POST("/invoices", createInvoice)
+    echo.GET("/echo/accounts", echoHandler)
+    fiber.Get("/fiber/accounts", fiberHandler)
+    chi.Get("/chi/accounts", chiHandler)
+    router.Any("/catch-all", catchAll)
+    chi.Method("PATCH", "/chi/invoices", patchInvoice)
     mux.HandleFunc("/oauth/token", tokenHandler)
+    mux.Handle("/assets/", assetHandler)
     http.HandleFunc("/debug", debugHandler)
+    http.Handle("/metrics", metricsHandler)
+}
+
+var _ Store = (*Service)(nil)
+
+func TestInvoiceRoutes(t *testing.T) {
+    tests := []struct { name string }{{name: "happy"}}
+    suite.Run(t, new(RouteSuite))
 }
 "#;
         let symbols = extract_symbols_for_file("billing/invoice.go", source);
@@ -1140,10 +1347,24 @@ func wireRoutes(router *gin.Engine, mux *http.ServeMux) {
         assert!(pairs.contains(&("function", "NewInvoice")));
         assert!(pairs.contains(&("function", "Service.LinkInvoice")));
         assert!(pairs.contains(&("function", "wireRoutes")));
+        assert!(pairs.contains(&("interface_method", "Store.Save")));
         assert!(pairs.contains(&("route", "GET /health")));
         assert!(pairs.contains(&("route", "POST /invoices")));
+        assert!(pairs.contains(&("route", "GET /echo/accounts")));
+        assert!(pairs.contains(&("route", "GET /fiber/accounts")));
+        assert!(pairs.contains(&("route", "GET /chi/accounts")));
+        assert!(pairs.contains(&("route", "ANY /catch-all")));
+        assert!(pairs.contains(&("route", "PATCH /chi/invoices")));
         assert!(pairs.contains(&("route", "HANDLE /oauth/token")));
+        assert!(pairs.contains(&("route", "HANDLE /assets/")));
         assert!(pairs.contains(&("route", "HANDLE /debug")));
+        assert!(pairs.contains(&("route", "HANDLE /metrics")));
+        assert!(pairs.contains(&("implementation", "Service implements Store")));
+        assert!(pairs.contains(&("test", "TestInvoiceRoutes")));
+        assert!(pairs.contains(&("test_fixture", "table tests")));
+        assert!(pairs.contains(&("test_fixture", "testify suite")));
+        assert!(pairs.contains(&("test_fixture", "mock MockStore")));
+        assert!(pairs.contains(&("test_fixture", "testify mock")));
 
         let edges = extract_edges_for_file("billing/invoice.go", source);
         let imports = edges
@@ -1161,5 +1382,41 @@ func wireRoutes(router *gin.Engine, mux *http.ServeMux) {
         assert!(imports.contains(&("import", Some("redis"), "github.com/redis/go-redis/v9")));
         assert!(imports.contains(&("import", Some("widget"), "github.com/acme/go-widget/v2")));
         assert!(imports.contains(&("import", Some("pq"), "github.com/lib/pq")));
+    }
+
+    #[test]
+    fn ts_js_adapter_extracts_express_next_and_nest_routes() {
+        let source = r#"
+import express from "express";
+import { Controller, Get, Post } from "@nestjs/common";
+
+const app = express();
+app.get("/health", handler);
+app.post("/users", handler);
+
+export async function GET(request: NextRequest) {
+  return NextResponse.json({});
+}
+
+@Controller("accounts")
+export class AccountController {
+  @Get(":id")
+  findOne() {}
+
+  @Post("/")
+  create() {}
+}
+"#;
+        let symbols = extract_symbols_for_file("apps/api/src/accounts.controller.ts", source);
+        let pairs = symbols
+            .iter()
+            .map(|symbol| (symbol.symbol_kind.as_str(), symbol.name.as_str()))
+            .collect::<Vec<_>>();
+        assert!(pairs.contains(&("route", "/health")));
+        assert!(pairs.contains(&("route", "/users")));
+        assert!(pairs.contains(&("route", "GET")));
+        assert!(pairs.contains(&("route", "/accounts")));
+        assert!(pairs.contains(&("route", "/:id")));
+        assert!(pairs.contains(&("route", "/")));
     }
 }

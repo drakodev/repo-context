@@ -7393,6 +7393,24 @@ fn benchmark_scenarios_for_suite(suite: &str) -> Vec<BenchmarkScenario> {
                 expected_surfaces: &["route", "schema", "hook"],
             },
             BenchmarkScenario {
+                name: "express route contract",
+                query: "validate Express router get post route handler schema model contract",
+                intent: "api_contract",
+                expected_surfaces: &["route", "schema", "model", "source"],
+            },
+            BenchmarkScenario {
+                name: "next route handler",
+                query: "review Next.js app router GET POST route handler server action contract",
+                intent: "api_contract",
+                expected_surfaces: &["route", "schema", "source"],
+            },
+            BenchmarkScenario {
+                name: "nest controller service",
+                query: "trace NestJS controller service module DTO route flow",
+                intent: "architecture",
+                expected_surfaces: &["route", "schema", "source"],
+            },
+            BenchmarkScenario {
                 name: "mutation bug trace",
                 query: "debug mutation submit state update bug trace",
                 intent: "debug",
@@ -7495,8 +7513,20 @@ fn benchmark_scenarios_for_suite(suite: &str) -> Vec<BenchmarkScenario> {
                 expected_surfaces: &["source", "test"],
             },
             BenchmarkScenario {
+                name: "route framework extraction",
+                query: "find Go Gin Chi Echo Fiber net/http route registrations handlers middleware",
+                intent: "api_contract",
+                expected_surfaces: &["route", "source"],
+            },
+            BenchmarkScenario {
+                name: "interface implementation",
+                query: "find Go interface implementations compile time assertions receiver methods",
+                intent: "debug",
+                expected_surfaces: &["source"],
+            },
+            BenchmarkScenario {
                 name: "test impact",
-                query: "find Go tests for handler service behavior",
+                query: "find Go tests table tests testify suite mocks fixtures for handler service behavior",
                 intent: "test_context",
                 expected_surfaces: &["test", "source"],
             },
@@ -7629,7 +7659,7 @@ fn benchmark_suite_notes(suite: &str) -> Vec<&'static str> {
             "A PASS means the pack is good enough for beta agent comparison, not that every Go call site is compiler-resolved.",
         ],
         "ts_js" | "typescript" | "javascript" => vec![
-            "TS/JS suite is beta: imports, exports, references, AST fallback, and packed architecture context are expected to work.",
+            "TS/JS suite is beta: imports, exports, references, AST fallback, packed architecture context, and Hono/Express/Next/Nest route signals are expected to work.",
         ],
         "rust" | "rs" => vec![
             "Rust suite is beta: AST/symbol indexing and lexical/structural fallback are expected to work; graph coverage is still thinner than TS/JS.",
@@ -7668,6 +7698,8 @@ fn benchmark_scenario_tools(suite: &str, scenario: &BenchmarkScenario) -> Vec<&'
         }
         "ts_js" | "typescript" | "javascript" => vec![
             "hybrid_context_pack",
+            "route_contract_pack",
+            "grep_ast",
             "dependency_map",
             "who_uses",
             "reference_context",
@@ -17492,13 +17524,22 @@ mod tests {
     #[test]
     fn go_benchmark_suite_names_wiring_and_import_expectations() {
         let scenarios = benchmark_scenarios_for_suite("go");
-        assert_eq!(scenarios.len(), 6);
+        assert_eq!(scenarios.len(), 8);
         assert!(scenarios
             .iter()
             .any(|scenario| scenario.query.contains("import wiring")));
         assert!(scenarios
             .iter()
             .any(|scenario| scenario.name == "receiver method wiring"));
+        assert!(scenarios
+            .iter()
+            .any(|scenario| scenario.name == "route framework extraction"));
+        assert!(scenarios
+            .iter()
+            .any(|scenario| scenario.name == "interface implementation"));
+        assert!(scenarios
+            .iter()
+            .any(|scenario| scenario.query.contains("table tests testify")));
         assert!(scenarios
             .iter()
             .any(|scenario| scenario.query.contains("JSON tags")));
@@ -17519,6 +17560,30 @@ mod tests {
         assert!(benchmark_scenario_caveats("go", wiring)
             .iter()
             .any(|caveat| caveat.contains("unused code")));
+    }
+
+    #[test]
+    fn ts_js_benchmark_suite_names_framework_expectations() {
+        let scenarios = benchmark_scenarios_for_suite("ts_js");
+        assert_eq!(scenarios.len(), 8);
+        assert!(scenarios
+            .iter()
+            .any(|scenario| scenario.name == "express route contract"));
+        assert!(scenarios
+            .iter()
+            .any(|scenario| scenario.name == "next route handler"));
+        assert!(scenarios
+            .iter()
+            .any(|scenario| scenario.name == "nest controller service"));
+        assert!(benchmark_suite_notes("ts_js")
+            .iter()
+            .any(|note| note.contains("Hono/Express/Next/Nest")));
+        let route_contract = scenarios
+            .iter()
+            .find(|scenario| scenario.name == "express route contract")
+            .expect("express scenario exists");
+        assert!(benchmark_scenario_tools("ts_js", route_contract).contains(&"route_contract_pack"));
+        assert!(benchmark_scenario_tools("ts_js", route_contract).contains(&"grep_ast"));
     }
 
     #[test]
