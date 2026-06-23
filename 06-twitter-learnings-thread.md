@@ -61,7 +61,7 @@ That unlocked `dependency_map` and `who_uses`.
 
 7/ The interesting bug: workspace packages.
 
-`@medbil/shared` initially resolved to `null`.
+`@example/shared` initially resolved to `null`.
 
 But the imported symbol `createInvoiceSchema` existed in the index.
 
@@ -249,4 +249,3 @@ include_tests=true
 
 Evaluate whether this is enough for a first-pass architecture review.
 ```
-

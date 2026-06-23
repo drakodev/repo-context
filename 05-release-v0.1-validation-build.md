@@ -4,7 +4,7 @@
 
 This build validates the first useful product shape of `repo-context`: a local MCP server that gives coding agents fast, auditable, token-aware repository context.
 
-The validation target was `medbil-v2`, using Claude Code as the external evaluator.
+The validation target was `example-ts-js-repo`, using Claude Code as the external evaluator.
 
 ## Validated Capabilities
 
@@ -123,7 +123,7 @@ diff_context
 
 3. context_report(
      query = "validate invoice architecture",
-     repo_id = "medbil-v2-50c5021ef1aae1ee",
+     repo_id = "<ts-js-repo-id>",
      focus = ["invoice"],
      include_paths = [
        "apps/gateway/src/routes/invoice.routes.ts",

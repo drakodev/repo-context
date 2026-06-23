@@ -656,7 +656,7 @@ fn repo(home: &ContextHome, args: &[String]) -> Result<()> {
             if report.intent_to_add_cleanup_hint {
                 println!();
                 println!("warning: generated paths may already be visible to git.");
-                println!("hint: run `git reset target node_modules dist build coverage .repo-context RepoContexts storage .qdrant 2>/dev/null` if you used `git add -N .` before creating .gitignore.");
+                println!("hint: run `git reset target node_modules dist build coverage .repo-context repo-context-home storage .qdrant 2>/dev/null` if you used `git add -N .` before creating .gitignore.");
             }
             Ok(())
         }
@@ -780,7 +780,7 @@ fn warn_index_preflight(
             "hint: run `repo-context repo init-gitignore {}` before indexing fresh repositories.",
             repo.canonical_path.display()
         );
-        println!("hint: if these were added with `git add -N .`, run `git reset target node_modules dist build coverage .repo-context RepoContexts storage .qdrant 2>/dev/null` before reindexing.");
+        println!("hint: if these were added with `git add -N .`, run `git reset target node_modules dist build coverage .repo-context repo-context-home storage .qdrant 2>/dev/null` before reindexing.");
         println!("hint: pass `--allow-heavy-index` only if you intentionally want generated files indexed.");
         println!();
         if !allow_heavy_index {
@@ -1256,7 +1256,7 @@ fn validate_go(home: &ContextHome, args: &[String]) -> Result<()> {
         }
         println!("overall {verdict}");
         if warn && !fail {
-            println!("note: WARN means usable with explicit Go caveats; package-aware imports and inferred receiver methods are indexed, but full Go type-checker resolution is not enabled yet.");
+            println!("note: WARN means usable with explicit Go caveats; package-aware imports and inferred receiver methods are indexed, but graph `who_uses` is conservative; use `go_analyze` for typed exact method queries.");
         }
     }
 
@@ -1411,7 +1411,7 @@ fn validate_go_repository(
         },
         name: "go same-file refs".to_string(),
         detail: format!(
-            "symbol={} cross_file={} same_file={} caveat=package-aware imports and inferred receiver methods are indexed; full Go type-checker resolution is not yet enabled",
+            "symbol={} cross_file={} same_file={} caveat=graph who_uses is conservative for some Go cross-file refs; use go_analyze for typed exact method queries",
             symbol,
             cross_file_refs.len(),
             same_file_refs.len()
@@ -2518,7 +2518,7 @@ fn render_validation_markdown(
     out.push_str("## Beta Reviewer Notes\n\n");
     out.push_str("- Paste this report with the agent prompt used.\n");
     out.push_str("- Treat security warnings and generated/heavy indexing warnings as high-signal feedback.\n");
-    out.push_str("- For Go wiring gaps, prefer `wiring_search`, `grep_ast`, and `search_code`; package-aware imports and common inferred receiver-method edges are indexed, but full type-checker resolution is not enabled yet.\n");
+    out.push_str("- For Go wiring gaps, prefer `go_analyze`, `wiring_search`, `grep_ast`, and `search_code`; package-aware imports and common inferred receiver-method edges are indexed, while graph `who_uses` stays conservative for some cross-file refs.\n");
     out
 }
 
@@ -3134,7 +3134,7 @@ fn validate_release_language_smokes(
         checks.push(ValidationCheck {
             level: ValidationLevel::Pass,
             name: "go release smoke guidance".to_string(),
-            detail: "validate go --symbol <repo-specific-symbol>; for wiring use wiring_search, then grep_ast/search_code when cross-file method/type refs are compiler-limited".to_string(),
+            detail: "validate go --symbol <repo-specific-symbol>; for wiring use go_analyze and wiring_search, then grep_ast/search_code when graph refs are conservative".to_string(),
         });
     }
 
@@ -4942,7 +4942,7 @@ Expected strengths:
 
 Known caveat:
 
-- Go package imports and common receiver-method wiring are indexed, but full Go type-checker resolution is not enabled yet. Do not treat an empty cross-file `who_uses` result as proof that Go code is unused.
+- Go package imports and common receiver-method wiring are indexed, but graph `who_uses` is conservative; use `go_analyze` for typed exact method queries. Do not treat an empty cross-file `who_uses` result as proof that Go code is unused.
 
 CLI smoke:
 
@@ -5025,7 +5025,7 @@ Recommended recovery:
 ## Go References
 
 - Go symbols, package-aware imports, structs, functions, receiver methods, chunks, same-file references, and common inferred receiver-method edges are supported.
-- Full Go type-checker resolution is not enabled yet; unresolved method/type wiring still needs structural or lexical fallback.
+- `go_analyze` uses Go export data for typed exact method queries; unresolved graph wiring should still use structural or lexical fallback.
 - An empty cross-file `who_uses` result must not be treated as proof that Go code is unused.
 
 Preferred Go workflow:
@@ -5147,7 +5147,7 @@ Required workflow:
 3. Run who_uses with cross_file_only=true and then cross_file_only=false.
 4. If cross-file references are empty or warned, use wiring_search, grep_ast, and search_code.
 5. Explain same-file references separately from cross-file wiring.
-6. State the Go limitation: package-aware imports and common inferred receiver-method edges exist, but full Go type-checker resolution is not enabled yet.
+6. State the Go limitation: package-aware imports and common inferred receiver-method edges exist, but graph `who_uses` is conservative; use `go_analyze` for typed exact method queries.
 
 Do not treat an empty Go cross-file who_uses result as proof that the symbol is unused.
 ```
@@ -5652,7 +5652,7 @@ README-beta.md\tsha256={}\tbytes={}
 
         assert!(markdown.contains("# repo-context Beta Limitations"));
         assert!(markdown.contains("Deterministic hashing embeddings"));
-        assert!(markdown.contains("Full Go type-checker resolution"));
+        assert!(markdown.contains("go_analyze"));
         assert!(markdown.contains("Security Remediation Commands"));
         assert!(markdown.contains("validate beta --markdown --strict"));
     }
@@ -5665,7 +5665,9 @@ README-beta.md\tsha256={}\tbytes={}
         assert!(markdown.contains("TypeScript / JavaScript Architecture Prompt"));
         assert!(markdown.contains("Go Wiring Prompt"));
         assert!(markdown.contains("Repo-Context vs Local File Comparison Prompt"));
-        assert!(markdown.contains("full Go type-checker resolution is not enabled"));
+        assert!(markdown.contains(
+            "graph `who_uses` is conservative; use `go_analyze` for typed exact method queries"
+        ));
         assert!(markdown.contains("hybrid_context_pack"));
     }
 

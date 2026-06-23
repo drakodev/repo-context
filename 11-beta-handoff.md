@@ -20,7 +20,7 @@ The beta question is practical:
 | --- | --- | --- |
 | TypeScript / JavaScript | Strong | Symbols, imports, exports, reference graph, route/schema/model oriented context packs. |
 | Go | Good beta | Symbols, imports, same-file references, `dependency_map`, `wiring_search`, `grep_ast`, and lexical fallback. |
-| Go cross-file method/type resolution | Partial | Not compiler-aware yet. Agents should use `wiring_search`, `grep_ast`, and `search_code` for wiring questions. |
+| Go typed method analysis | Strong beta | `go_analyze` uses Go export data for exact `Type.Method` queries; graph `who_uses` remains conservative. |
 | Python / Rust / C / C++ / Java | Early | File chunks, symbols where supported, AST-grep oriented search, and source spans. |
 | Qdrant | Supported | Local vector store for summaries, symbols, and chunks. |
 | Embeddings | Usable fallback | Deterministic hashing works for smoke tests but has limited semantic quality. Real embedding providers are the next quality jump. |
@@ -31,7 +31,7 @@ The beta question is practical:
 Local development binary:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --help
+repo-context --help
 ```
 
 For beta distribution, the developer only needs the compiled binary. They do not need the full source tree unless they want to contribute or debug internals.
@@ -39,11 +39,11 @@ For beta distribution, the developer only needs the compiled binary. They do not
 Create a handoff folder with the binary, release docs, README, and checksums:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts bundle beta /tmp/repo-context-beta
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context bundle verify /tmp/repo-context-beta
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts bundle self-test /tmp/repo-context-beta
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts bundle self-test /tmp/repo-context-beta --strict
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context version
+repo-context --home <repo-context-home> bundle beta /tmp/repo-context-beta
+repo-context bundle verify /tmp/repo-context-beta
+repo-context --home <repo-context-home> bundle self-test /tmp/repo-context-beta
+repo-context --home <repo-context-home> bundle self-test /tmp/repo-context-beta --strict
+repo-context version
 ```
 
 The generated `README-beta.md` includes the paste-back checklist: bundle verification, `doctor`, `validate beta --markdown`, language smoke output, benchmark baseline summary, bundle-time validation snapshot, feedback template, and an agent comparison prompt. The generated `BASELINES.md` summarizes saved baselines and gives MCP calls to compare against them. The generated `VALIDATION.md` captures the source-machine beta readiness report for comparison after setup on the target machine. The generated `FEEDBACK.md` gives testers a structured report format. The generated `LANGUAGE-SMOKE.md` gives the shortest TS/JS and Go validation path, including MCP calls, pass criteria, and the Go cross-file reference caveat. The generated `LIMITATIONS.md` explains expected beta caveats before agents interpret WARNs. The generated `MCP-PROMPTS.md` gives paste-ready validation prompts for Claude Code, Codex, Cursor, and IDE agents.
@@ -71,7 +71,7 @@ The context home stores repo-context state:
 Example:
 
 ```bash
-/Users/abhay/Projects/abhay/RepoContexts
+<repo-context-home>
 ```
 
 ## Fast Setup
@@ -79,13 +79,13 @@ Example:
 Run guided setup:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context setup
+repo-context setup
 ```
 
 Recommended answers for local validation:
 
 ```text
-Context home: /Users/abhay/Projects/abhay/RepoContexts
+Context home: <repo-context-home>
 Repo path(s) or repo parent folder: /path/to/repo-or-parent
 Language mode: auto
 ```
@@ -109,19 +109,19 @@ Setup should register repos, index files, run validation, and print Claude/Codex
 Use this when guided setup is not enough:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts install
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts doctor
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts repo add /path/to/repo
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts index <repo-id-or-path>
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts vector-index <repo-id-or-path> --limit 5000
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate beta
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate beta --markdown
+repo-context --home <repo-context-home> install
+repo-context --home <repo-context-home> doctor
+repo-context --home <repo-context-home> repo add /path/to/repo
+repo-context --home <repo-context-home> index <repo-id-or-path>
+repo-context --home <repo-context-home> vector-index <repo-id-or-path> --limit 5000
+repo-context --home <repo-context-home> validate beta
+repo-context --home <repo-context-home> validate beta --markdown
 ```
 
 If a repo exposes generated files, initialize ignore rules before indexing:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context repo init-gitignore /path/to/repo
+repo-context repo init-gitignore /path/to/repo
 ```
 
 ## Qdrant
@@ -143,7 +143,7 @@ If Qdrant is unavailable, the CLI should warn clearly. SQLite search and source 
 ## Attach Claude Code
 
 ```bash
-claude mcp add --transport stdio repo-context -- /Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts serve stdio
+claude mcp add --transport stdio repo-context -- repo-context --home <repo-context-home> serve stdio
 ```
 
 Then run `/mcp` inside Claude Code and confirm repo-context tools appear.
@@ -152,8 +152,8 @@ Then run `/mcp` inside Claude Code and confirm repo-context tools appear.
 
 ```toml
 [mcp_servers.repo_context]
-command = "/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context"
-args = ["--home", "/Users/abhay/Projects/abhay/RepoContexts", "serve", "stdio"]
+command = "repo-context"
+args = ["--home", "<repo-context-home>", "serve", "stdio"]
 ```
 
 ## First Agent Prompts
@@ -173,25 +173,25 @@ Use repo-context MCP on the TypeScript/JavaScript repo. Evaluate the invoice or 
 Before the agent pass, produce a local TS/JS smoke report:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate tsjs <ts-js-repo-id-or-path> --symbol <important-ts-js-symbol> --path <representative-ts-js-file> --markdown
+repo-context --home <repo-context-home> validate tsjs <ts-js-repo-id-or-path> --symbol <important-ts-js-symbol> --path <representative-ts-js-file> --markdown
 ```
 
 Go wiring:
 
 ```text
-Use repo-context MCP on the Go repo. Investigate how RateLimiter or another important symbol is wired. Run wiring_search first, then dependency_map, who_uses with default cross_file_only, who_uses with cross_file_only false, reference_context with cross_file_only false, and grep_ast/search_code fallbacks if cross-file references are not compiler-aware. Report the limitation honestly.
+Use repo-context MCP on the Go repo. Investigate how RateLimiter or another important symbol is wired. Run wiring_search first, then dependency_map, who_uses with default cross_file_only, who_uses with cross_file_only false, reference_context with cross_file_only false, and grep_ast/search_code fallbacks if graph references are conservative or incomplete. Report the limitation honestly.
 ```
 
 Before the agent pass, produce a local Go smoke report:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate go <go-repo-id-or-path> --symbol <important-go-symbol> --markdown
+repo-context --home <repo-context-home> validate go <go-repo-id-or-path> --symbol <important-go-symbol> --markdown
 ```
 
 Then run the Go retrieval benchmark through MCP:
 
 ```text
-Use repo-context MCP. Run benchmark_suites for the Go repo, then retrieval_benchmark with suite "go" and token_budget 8000. Confirm the suite is beta, rows include recommended_follow_up_tools, and Go wiring/debug rows explicitly warn that cross-file method/type resolution is not compiler-aware yet.
+Use repo-context MCP. Run benchmark_suites for the Go repo, then retrieval_benchmark with suite "go" and token_budget 8000. Confirm the suite is beta, rows include recommended_follow_up_tools, and Go wiring/debug rows explicitly warn that graph references are conservative; exact method analysis is available through `go_analyze`.
 ```
 
 For regression tracking, save and compare a golden baseline:
@@ -217,7 +217,7 @@ Expected acceptable warnings:
 - deterministic embedding provider, semantic quality limited
 - coder layer disabled
 - dirty worktree with named paths
-- Go cross-file method/type resolution not compiler-aware
+- Go graph references can be conservative; use `go_analyze` for typed exact method queries
 - security warnings with named sample env/risky paths or missing ignore patterns
 
 Blocking failures:
@@ -249,7 +249,7 @@ Ask beta developers to paste:
 
 ## Known Caveats
 
-- Go reference indexing is first-pass. Same-file references are visible, but cross-file method/type resolution is not compiler-aware yet.
+- Go reference indexing is first-pass. Same-file references are visible, but graph references are conservative; exact method analysis is available through `go_analyze`.
 - `wiring_search` is the recommended Go escape hatch because it combines definitions, graph results, same-file refs, structural search, lexical fallback, and limitations.
 - Deterministic embeddings are a fallback, not a semantic-quality finish line.
 - Repos should have `.gitignore` rules for generated and dependency folders before indexing.
@@ -257,7 +257,7 @@ Ask beta developers to paste:
 
 ## Related Docs
 
-- [07-claude-validation-prompts.md](/Users/abhay/Projects/abhay/CodexProjects/07-claude-validation-prompts.md)
-- [08-release-install-checklist.md](/Users/abhay/Projects/abhay/CodexProjects/08-release-install-checklist.md)
-- [09-v0.1-release-runbook.md](/Users/abhay/Projects/abhay/CodexProjects/09-v0.1-release-runbook.md)
-- [10-v0.1-release-notes.md](/Users/abhay/Projects/abhay/CodexProjects/10-v0.1-release-notes.md)
+- [07-claude-validation-prompts.md](<repo-context-source>/07-claude-validation-prompts.md)
+- [08-release-install-checklist.md](<repo-context-source>/08-release-install-checklist.md)
+- [09-v0.1-release-runbook.md](<repo-context-source>/09-v0.1-release-runbook.md)
+- [10-v0.1-release-notes.md](<repo-context-source>/10-v0.1-release-notes.md)

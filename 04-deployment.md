@@ -188,8 +188,8 @@ Current development config:
 
 ```toml
 [mcp_servers.repo_context]
-command = "/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context"
-args = ["--home", "/Users/abhay/Projects/abhay/RepoContexts", "serve", "stdio"]
+command = "repo-context"
+args = ["--home", "<repo-context-home>", "serve", "stdio"]
 startup_timeout_sec = 20
 tool_timeout_sec = 60
 default_tools_approval_mode = "auto"
@@ -206,7 +206,7 @@ claude mcp add --transport stdio repo-context -- /Users/me/bin/repo-context serv
 Current development command:
 
 ```bash
-claude mcp add --transport stdio repo-context -- /Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts serve stdio
+claude mcp add --transport stdio repo-context -- repo-context --home <repo-context-home> serve stdio
 ```
 
 ### IDE Agents

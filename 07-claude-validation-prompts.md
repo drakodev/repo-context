@@ -4,15 +4,15 @@ Purpose: repeatable external validation prompts for repo-context MCP. These are 
 
 ## Baseline Repos
 
-- medbil-v2: `medbil-v2-50c5021ef1aae1ee`
-- repo-context self repo: `CodexProjects-773771db791d8147`
+- example-ts-js-repo: `<ts-js-repo-id>`
+- repo-context self repo: `<self-repo-id>`
 
 ## CLI Under Test
 
-- Binary: `/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context`
-- Home: `/Users/abhay/Projects/abhay/RepoContexts`
-- Help command: `/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --help`
-- Home-scoped help command: `/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts --help`
+- Binary: `repo-context`
+- Home: `<repo-context-home>`
+- Help command: `repo-context --help`
+- Home-scoped help command: `repo-context --home <repo-context-home> --help`
 
 Use `--help` as the manual for the current binary. If a documented command is missing from help, treat that as a release-blocking documentation or CLI-discovery issue.
 
@@ -22,19 +22,19 @@ Use `--help` as the manual for the current binary. If a documented command is mi
 Use repo-context MCP and also review the local CLI validation output.
 
 CLI binary:
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context
+repo-context
 
 Repo-context home:
-/Users/abhay/Projects/abhay/RepoContexts
+<repo-context-home>
 
 First run:
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --help
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts doctor
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate all
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate beta --markdown
+repo-context --help
+repo-context --home <repo-context-home> doctor
+repo-context --home <repo-context-home> validate all
+repo-context --home <repo-context-home> validate beta --markdown
 
 Validate the release-hardening pass:
-1. Confirm `repo-context validate all` gives clear PASS/WARN/FAIL checks for both medbil-v2 and CodexProjects.
+1. Confirm `repo-context validate all` gives clear PASS/WARN/FAIL checks for both example-ts-js-repo and repo-context.
 2. Confirm `repo-context validate beta --markdown` produces a paste-ready beta report with `usable_for_beta`.
 3. Confirm the beta report includes `Next Commands` with copy-pasteable language-specific CLI smoke commands using the actual binary/home, plus paired MCP workflows such as `wiring_search` for Go and `hybrid_context_pack` for TS/JS.
 4. Confirm `repo-context --help` documents setup, install, doctor, index, vector-index, verify, validate, repo, search, serve, snapshot, and bundle.
@@ -50,8 +50,8 @@ Validate the release-hardening pass:
 ```text
 Use repo-context MCP.
 
-1. Run repo_health_report for repo medbil-v2-50c5021ef1aae1ee.
-2. Run repo_health_report for repo CodexProjects-773771db791d8147.
+1. Run repo_health_report for repo <ts-js-repo-id>.
+2. Run repo_health_report for repo <self-repo-id>.
 3. Report PASS/WARN/FAIL for index freshness, dirty state, language coverage, vector status, Qdrant reachability, and recommended next calls.
 4. Identify any warnings that would make an agent hesitate before editing.
 ```
@@ -65,10 +65,10 @@ Expected signal:
 ## Retrieval Architecture Pass
 
 ```text
-Use repo-context MCP on repo medbil-v2-50c5021ef1aae1ee.
+Use repo-context MCP on repo <ts-js-repo-id>.
 
 First review this CLI smoke output if the user provides it:
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate tsjs medbil-v2-50c5021ef1aae1ee --symbol Invoice --path apps/gateway/src/routes/invoice.routes.ts --markdown
+repo-context --home <repo-context-home> validate tsjs <ts-js-repo-id> --symbol Invoice --path apps/gateway/src/routes/invoice.routes.ts --markdown
 
 Run hybrid_context_pack with:
 - query: "evaluate invoice architecture"
@@ -86,12 +86,12 @@ Expected signal:
 - Critical backend model/schema/route files should appear before UI/supporting files.
 - Truncated files should have explicit continue_span follow-ups.
 - Warnings should explain dropped or truncated critical files.
-- On the current medbil fixture, expect roughly 5k-8k estimated tokens and sub-second local elapsed time. Treat large token growth, multi-second latency, or new critical misses as regressions.
+- On the current TS/JS fixture, expect roughly 5k-8k estimated tokens and sub-second local elapsed time. Treat large token growth, multi-second latency, or new critical misses as regressions.
 
 ## Debug Trace Pass
 
 ```text
-Use repo-context MCP on repo medbil-v2-50c5021ef1aae1ee.
+Use repo-context MCP on repo <ts-js-repo-id>.
 
 Run debug_trace_pack with:
 - query: "appointment invoice link bug"
@@ -112,7 +112,7 @@ Expected signal:
 ## Self-Repo Tool Authoring Pass
 
 ```text
-Use repo-context MCP on repo CodexProjects-773771db791d8147.
+Use repo-context MCP on repo <self-repo-id>.
 
 Run mcp_tool_scaffold for a hypothetical tool named "repo_release_report" with needs_core=false and needs_cli=true.
 Then run minimal_edit_context or task_context for "add a new MCP tool".
@@ -129,7 +129,7 @@ Expected signal:
 ## Vector Layer Pass
 
 ```text
-Use repo-context MCP on repo medbil-v2-50c5021ef1aae1ee.
+Use repo-context MCP on repo <ts-js-repo-id>.
 
 Run vector_status, embedding_provider_status, and vector_index with limit: 1 and clean_first: false.
 Report whether vector_index emits coverage_warnings for summaries, symbols, and chunks. Explain whether deterministic embeddings are acceptable for lexical-ish smoke tests but not enough for semantic retrieval claims.
@@ -143,10 +143,10 @@ Expected signal:
 ## Go Reference Fallback Pass
 
 ```text
-Use repo-context MCP on repo ai-sdr-go-e1a71554d8240d1c.
+Use repo-context MCP on repo <go-repo-id>.
 
 First review this CLI smoke output if the user provides it:
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate go ai-sdr-go-e1a71554d8240d1c --symbol RateLimiter --markdown
+repo-context --home <repo-context-home> validate go <go-repo-id> --symbol RateLimiter --markdown
 
 Run:
 1. dependency_map for internal/mcpserver/oauth/ratelimit.go.
@@ -169,7 +169,7 @@ Report whether:
 - recommended_next_calls includes a Go structural grep_ast fallback and a search_code fallback
 - cross_file_only:false surfaces same-file Go references in ratelimit.go
 - reference_context returns source spans for those same-file references
-- the limitation remains explicit: Go cross-file method/type resolution is not yet compiler-aware
+- the limitation remains explicit: Go graph references are conservative; `go_analyze` handles typed exact method queries
 ```
 
 Expected signal:
@@ -178,12 +178,12 @@ Expected signal:
 - Default `who_uses` may have `match_count: 0`, but it must include warnings and recommended next calls.
 - `cross_file_only:false` should surface same-file references.
 - `reference_context` should include source spans.
-- Do not report this as full Go call graph support; cross-file wiring still requires `grep_ast` or `search_code`.
+- Do not report this as full Go call graph support; unresolved graph wiring should fall back to `go_analyze`, `wiring_search`, `grep_ast`, or `search_code`.
 
 ## Go Reference Minimal Pass
 
 ```text
-Use repo-context MCP on repo ai-sdr-go-e1a71554d8240d1c.
+Use repo-context MCP on repo <go-repo-id>.
 
 Run:
 1. who_uses with query "RateLimiter", edge_kinds ["reference"], and default cross_file_only.
@@ -195,7 +195,7 @@ Report whether:
 - recommended_next_calls includes a Go structural grep_ast fallback and a search_code fallback
 - cross_file_only:false surfaces same-file Go references in ratelimit.go
 - reference_context returns source spans for those same-file references
-- the limitation remains explicit: Go cross-file method/type resolution is not yet compiler-aware
+- the limitation remains explicit: Go graph references are conservative; `go_analyze` handles typed exact method queries
 ```
 
 Expected signal:
@@ -203,4 +203,4 @@ Expected signal:
 - Default `who_uses` may have `match_count: 0`, but it must include warnings and recommended next calls.
 - `cross_file_only:false` should surface same-file references.
 - `reference_context` should include source spans.
-- Do not report this as full Go call graph support; cross-file wiring still requires `grep_ast` or `search_code`.
+- Do not report this as full Go call graph support; unresolved graph wiring should fall back to `go_analyze`, `wiring_search`, `grep_ast`, or `search_code`.

@@ -73,7 +73,7 @@ TypeScript/JavaScript:
 Go:
 
 - symbols, imports, same-file references, AST fallback, and lexical fallback are expected
-- cross-file method/type resolution is not compiler-aware yet
+- graph references are conservative; exact method analysis is available through `go_analyze`
 - Go wiring tasks should route through `wiring_search`, `grep_ast`, and `search_code`
 
 Other languages:

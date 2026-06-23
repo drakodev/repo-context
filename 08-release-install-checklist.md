@@ -17,7 +17,7 @@ Finished `dev` profile
 ## Help
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --help
+repo-context --help
 ```
 
 Expected:
@@ -45,10 +45,10 @@ Treat `--help` as the current manual. If this checklist documents a command that
 Optional beta handoff bundle:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts bundle beta /tmp/repo-context-beta
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context bundle verify /tmp/repo-context-beta
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts bundle self-test /tmp/repo-context-beta
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts bundle self-test /tmp/repo-context-beta --strict
+repo-context --home <repo-context-home> bundle beta /tmp/repo-context-beta
+repo-context bundle verify /tmp/repo-context-beta
+repo-context --home <repo-context-home> bundle self-test /tmp/repo-context-beta
+repo-context --home <repo-context-home> bundle self-test /tmp/repo-context-beta --strict
 ```
 
 The bundle contains the current binary, root README, license, contributing/security guides, beta docs, generated `BASELINES.md`, generated `VALIDATION.md`, generated `FEEDBACK.md`, generated `LANGUAGE-SMOKE.md`, generated `LIMITATIONS.md`, generated `MCP-PROMPTS.md`, `README-beta.md`, and `BUNDLE-MANIFEST.txt` with SHA-256 checksums.
@@ -58,9 +58,9 @@ The bundle contains the current binary, root README, license, contributing/secur
 Before sharing a bundle, run the beta validator:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context version
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate beta --markdown
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate beta --markdown --strict
+repo-context version
+repo-context --home <repo-context-home> validate beta --markdown
+repo-context --home <repo-context-home> validate beta --markdown --strict
 ```
 
 Expected:
@@ -79,7 +79,7 @@ Expected:
 Single-repo verify should include `readiness`, required `next_action`, and lower-priority `optional_next_action` refresh lines:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts verify <repo-id-or-path>
+repo-context --home <repo-context-home> verify <repo-id-or-path>
 ```
 
 ## Guided Beta Setup
@@ -87,7 +87,7 @@ Single-repo verify should include `readiness`, required `next_action`, and lower
 For beta testers, prefer the guided setup flow:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context setup
+repo-context setup
 ```
 
 It asks for:
@@ -103,13 +103,13 @@ Setup registers discovered repos, auto-detects languages, indexes source files, 
 Use the manual flow below when you want exact control over each setup step.
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts install
+repo-context --home <repo-context-home> install
 ```
 
 Expected:
 
 ```text
-repo-context installed at /Users/abhay/Projects/abhay/RepoContexts
+repo-context installed at <repo-context-home>
 config: created or already exists
 registry: created or already exists
 snapshot store: created or already exists
@@ -118,7 +118,7 @@ snapshot store: created or already exists
 ## Doctor
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts doctor
+repo-context --home <repo-context-home> doctor
 ```
 
 Expected:
@@ -131,8 +131,8 @@ Expected:
 ## Register Repositories
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts repo add /Users/abhay/Projects/abhay/medbil-v2
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts repo add /Users/abhay/Projects/abhay/CodexProjects
+repo-context --home <repo-context-home> repo add <ts-js-repo-path>
+repo-context --home <repo-context-home> repo add <repo-context-source>
 ```
 
 ## Gitignore Preflight
@@ -140,7 +140,7 @@ Expected:
 Run this before `git add -N .` on fresh repositories:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context repo init-gitignore /path/to/repo
+repo-context repo init-gitignore /path/to/repo
 ```
 
 Generated/heavy paths such as `target/`, `node_modules/`, `dist/`, `build/`, `.qdrant/`, and local context stores should not be exposed to the indexer unless intentionally testing generated artifacts.
@@ -150,8 +150,8 @@ Generated/heavy paths such as `target/`, `node_modules/`, `dist/`, `build/`, `.q
 ## Index
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts index medbil-v2-50c5021ef1aae1ee
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts index CodexProjects-773771db791d8147
+repo-context --home <repo-context-home> index <ts-js-repo-id>
+repo-context --home <repo-context-home> index <self-repo-id>
 ```
 
 Expected:
@@ -165,8 +165,8 @@ Edges may be 0 for language surfaces where import/reference extraction is still 
 ## Vector Index
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts vector-index medbil-v2-50c5021ef1aae1ee --limit 5000
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts vector-index CodexProjects-773771db791d8147 --limit 5000
+repo-context --home <repo-context-home> vector-index <ts-js-repo-id> --limit 5000
+repo-context --home <repo-context-home> vector-index <self-repo-id> --limit 5000
 ```
 
 Expected:
@@ -181,7 +181,7 @@ Expected:
 Use `verify` when you want terse machine-checkable facts for one repository. Use `validate` when you want the fuller readiness report.
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts verify medbil-v2-50c5021ef1aae1ee
+repo-context --home <repo-context-home> verify <ts-js-repo-id>
 ```
 
 Expected:
@@ -197,14 +197,14 @@ Expected:
 Single repo:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate medbil-v2-50c5021ef1aae1ee --query "invoice architecture"
+repo-context --home <repo-context-home> validate <ts-js-repo-id> --query "invoice architecture"
 ```
 
 All repos:
 
 ```bash
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate all
-/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate beta --markdown
+repo-context --home <repo-context-home> validate all
+repo-context --home <repo-context-home> validate beta --markdown
 ```
 
 Expected:
@@ -229,7 +229,7 @@ Then run `/mcp` inside Claude Code and confirm repo-context tools are listed.
 Local example:
 
 ```bash
-claude mcp add --transport stdio repo-context -- /Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts serve stdio
+claude mcp add --transport stdio repo-context -- repo-context --home <repo-context-home> serve stdio
 ```
 
 ## Codex MCP Snippet
@@ -244,8 +244,8 @@ Local example:
 
 ```toml
 [mcp_servers.repo_context]
-command = "/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context"
-args = ["--home", "/Users/abhay/Projects/abhay/RepoContexts", "serve", "stdio"]
+command = "repo-context"
+args = ["--home", "<repo-context-home>", "serve", "stdio"]
 ```
 
 ## Golden Validation
@@ -253,6 +253,6 @@ args = ["--home", "/Users/abhay/Projects/abhay/RepoContexts", "serve", "stdio"]
 After attaching MCP, use:
 
 - `07-claude-validation-prompts.md` for Claude validation.
-- `/Users/abhay/Projects/abhay/CodexProjects/target/debug/repo-context --home /Users/abhay/Projects/abhay/RepoContexts validate all` for CLI validation.
+- `repo-context --home <repo-context-home> validate all` for CLI validation.
 
 The release is not ready if Claude finds critical misses, ambiguous follow-ups, or silent vector coverage gaps.

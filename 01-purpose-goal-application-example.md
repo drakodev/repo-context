@@ -134,7 +134,7 @@ Example:
 {
   "ok": true,
   "format": "markdown",
-  "content": "---\nrepo_id: medbil-v2\npath: apps/gateway/src/routes/invoice.routes.ts\nline_start: 1\nline_end: 12\n---\n\n## Source Span\n\n```ts\nimport { Hono } from 'hono';\n```\n"
+  "content": "---\nrepo_id: example-ts-js-repo\npath: apps/gateway/src/routes/invoice.routes.ts\nline_start: 1\nline_end: 12\n---\n\n## Source Span\n\n```ts\nimport { Hono } from 'hono';\n```\n"
 }
 ```
 
@@ -154,7 +154,7 @@ Example:
 ```json
 {
   "query": "validate invoice architecture",
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "focus": ["invoice"],
   "include_paths": [
     "apps/gateway/src/routes/invoice.routes.ts",

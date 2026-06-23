@@ -91,7 +91,7 @@ pub fn recommended_gitignore_patterns() -> &'static [&'static str] {
         ".turbo/",
         ".next/",
         ".repo-context/",
-        "RepoContexts/",
+        "repo-context-home/",
         "storage/",
         ".qdrant/",
         ".cargo/registry/",
@@ -140,8 +140,8 @@ pub fn is_generated_or_heavy_path(path: &str) -> bool {
         || normalized.contains("/.turbo/")
         || normalized.starts_with(".next/")
         || normalized.contains("/.next/")
-        || normalized.starts_with("RepoContexts/")
-        || normalized.contains("/RepoContexts/")
+        || normalized.starts_with("repo-context-home/")
+        || normalized.contains("/repo-context-home/")
         || normalized.starts_with("storage/")
         || normalized.contains("/storage/")
         || normalized.starts_with(".qdrant/")

@@ -132,5 +132,5 @@ After each iteration:
 - Run `cargo fmt --check`
 - Run `cargo test`
 - Run `cargo build`
-- Smoke tools through MCP against `medbil-v2`
+- Smoke tools through MCP against `example-ts-js-repo`
 - Ask Claude to compare accuracy, latency, and token use against local file browsing

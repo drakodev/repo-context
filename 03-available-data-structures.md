@@ -282,7 +282,7 @@ unknown
 
 ```json
 {
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "backend": "ast-grep-core",
   "pattern": "Invoice.find($$$ARGS)",
   "files_scanned": 121,
@@ -312,7 +312,7 @@ Use `grep_ast` when an agent needs shape-aware evidence: function declarations, 
 
 ```json
 {
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "path_prefix": "apps/gateway/src/routes",
   "root_hash": "b7c1...",
   "file_count": 12,
@@ -348,7 +348,7 @@ Each point should carry payload fields that let hybrid search filter without ask
 
 ```json
 {
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "path": "apps/gateway/src/routes/invoice.routes.ts",
   "language": "typescript",
   "role": "route",
@@ -449,7 +449,7 @@ Each packed span contains exact source and line provenance.
 
 ```json
 {
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "path": "apps/gateway/src/routes/invoice.routes.ts",
   "line_start": 1,
   "line_end": 80,
@@ -467,7 +467,7 @@ Each truncated span can emit a ready continuation request.
 ```json
 {
   "tool": "continue_span",
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "path": "apps/gateway/src/routes/invoice.routes.ts",
   "after_line": 80,
   "max_lines": 160,
@@ -518,9 +518,9 @@ Reports whether indexed context is fresh enough to trust.
 
 ```json
 {
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
-  "indexed_head": "3fe2010...",
-  "current_head": "3fe2010...",
+  "repo_id": "<ts-js-repo-id>",
+  "indexed_head": "<commit>...",
+  "current_head": "<commit>...",
   "stale": false,
   "dirty": true,
   "dirty_files": 2,
@@ -564,7 +564,7 @@ Summarizes the indexed repository by file role and symbol kind.
 
 ```json
 {
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "query": "invoice",
   "roles": ["route", "model", "schema", "hook"],
   "mode": "compact",
@@ -613,7 +613,7 @@ Dirty include-path warnings are separate from Git HEAD staleness. `stale: false`
 ```json
 {
   "query": "invoice schema symbol",
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "include_symbols": ["createInvoiceSchema"],
   "token_budget": 2000,
   "limit": 2,
@@ -629,7 +629,7 @@ Finds likely cross-file references using indexed symbols plus FTS.
 
 ```json
 {
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "symbol": "createInvoiceSchema",
   "limit": 8,
   "exclude_definition": true
@@ -680,7 +680,7 @@ Returns usage/reference graph matches plus compact source spans around each matc
 
 ```json
 {
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "query": "Invoice",
   "limit": 12,
   "context_lines": 8,
@@ -705,7 +705,7 @@ Builds an agent-ready context bundle for a natural-language coding task.
 
 ```json
 {
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "task": "review invoice architecture and identify risky change surfaces",
   "token_budget": 8000,
   "max_files": 12
@@ -736,7 +736,7 @@ Returns changed ranges and current source spans for review against a base ref.
 
 ```json
 {
-  "repo_id": "medbil-v2-50c5021ef1aae1ee",
+  "repo_id": "<ts-js-repo-id>",
   "base_ref": "HEAD",
   "context_lines": 3,
   "max_files": 20,

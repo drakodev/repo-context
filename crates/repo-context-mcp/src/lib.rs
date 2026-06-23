@@ -7491,7 +7491,7 @@ fn benchmark_suite_notes(suite: &str) -> Vec<&'static str> {
     match suite {
         "go" | "golang" => vec![
             "Go suite is beta: symbols, imports, same-file refs, AST fallback, lexical fallback, and vector context are expected to work.",
-            "Go package-aware imports and common inferred receiver-method references are indexed; full type-checker resolution is not enabled, so unresolved wiring should use wiring_search, grep_ast, and search_code as follow-ups.",
+            "Go package-aware imports and common inferred receiver-method references are indexed; go_analyze handles typed exact method queries, and unresolved graph wiring should use wiring_search, grep_ast, and search_code as follow-ups.",
             "A PASS means the pack is good enough for beta agent comparison, not that every Go call site is compiler-resolved.",
         ],
         "ts_js" | "typescript" | "javascript" => vec![
@@ -7546,8 +7546,8 @@ fn benchmark_scenario_caveats(suite: &str, scenario: &BenchmarkScenario) -> Vec<
     match suite {
         "go" | "golang" if scenario.name.contains("wiring") || scenario.intent == "debug" => {
             vec![
-                "Go package-aware imports and common inferred receiver-method references are indexed, but full type-checker resolution is not enabled.",
-                "Zero cross-file who_uses matches should not be treated as unused code without running wiring_search or lexical/AST fallback.",
+                "Go package-aware imports and common inferred receiver-method references are indexed; go_analyze handles typed exact method queries, while graph who_uses remains conservative.",
+                "Zero cross-file who_uses matches should not be treated as unused code without running go_analyze, wiring_search, or lexical/AST fallback.",
             ]
         }
         "go" | "golang" => vec![
@@ -8968,7 +8968,7 @@ fn reference_filter_guidance(
                 .any(|edge| edge.language.as_deref() == Some("go"))
             {
                 warnings.push(
-                    "Go reference indexing is package-aware for imports and common inferred receiver-method calls; full type-checker method/type resolution is not enabled yet"
+                    "Go reference indexing is package-aware for imports and common inferred receiver-method calls; graph who_uses is conservative, and go_analyze handles typed exact method queries"
                         .to_string(),
                 );
                 recommended_next_calls
@@ -9406,7 +9406,7 @@ fn wiring_search_summary(
     let lexical_matches = value_array_len(lexical_fallback, "results");
     let mut limitations = Vec::<String>::new();
     if matches!(language, Some("go" | "golang")) {
-        limitations.push("Go package-aware imports and common inferred receiver-method references are indexed, but full type-checker resolution is not enabled; structural and lexical fallbacks are part of the expected workflow.".to_string());
+        limitations.push("Go package-aware imports and common inferred receiver-method references are indexed; go_analyze handles typed exact method queries, and structural/lexical fallbacks remain part of the expected workflow for unresolved graph wiring.".to_string());
     }
     if graph_matches == 0 && same_file_matches > 0 {
         limitations.push(
@@ -16840,7 +16840,7 @@ mod tests {
         );
         assert!(benchmark_suite_notes("go")
             .iter()
-            .any(|note| note.contains("full type-checker resolution is not enabled")));
+            .any(|note| note.contains("go_analyze handles typed exact method queries")));
         let wiring = scenarios
             .iter()
             .find(|scenario| scenario.name == "receiver method wiring")
