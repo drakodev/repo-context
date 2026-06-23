@@ -430,6 +430,7 @@ fn handle_json_command(home: &ContextHome, line: &str) -> Result<Option<Value>> 
         "diff_context" => diff_context_json(home, &request),
         "dependency_map" => dependency_map_json(home, &request),
         "graph_neighborhood" => graph_neighborhood_json(home, &request),
+        "graph_activation" => graph_activation_json(home, &request),
         "who_uses" => who_uses_json(home, &request),
         "reference_context" => reference_context_json(home, &request),
         "wiring_search" => wiring_search_json(home, &request),
@@ -486,6 +487,7 @@ fn handle_json_command(home: &ContextHome, line: &str) -> Result<Option<Value>> 
         "embedding_provider_status" => embedding_provider_status_json(home, &request),
         "agent_prompt_pack" => agent_prompt_pack_json(home, &request),
         "hybrid_context_pack" => hybrid_context_pack_json(home, &request),
+        "locate_context" => locate_context_json(home, &request),
         "debug_trace_pack" => debug_trace_pack_json(home, &request),
         "minimal_edit_context" => minimal_edit_context_json(home, &request),
         "test_context" => test_context_json(home, &request),
@@ -588,6 +590,7 @@ fn call_tool(home: &ContextHome, request: &Value) -> Result<Value> {
         "diff_context" => diff_context_json(home, arguments)?,
         "dependency_map" => dependency_map_json(home, arguments)?,
         "graph_neighborhood" => graph_neighborhood_json(home, arguments)?,
+        "graph_activation" => graph_activation_json(home, arguments)?,
         "who_uses" => who_uses_json(home, arguments)?,
         "reference_context" => reference_context_json(home, arguments)?,
         "wiring_search" => wiring_search_json(home, arguments)?,
@@ -644,6 +647,7 @@ fn call_tool(home: &ContextHome, request: &Value) -> Result<Value> {
         "embedding_provider_status" => embedding_provider_status_json(home, arguments)?,
         "agent_prompt_pack" => agent_prompt_pack_json(home, arguments)?,
         "hybrid_context_pack" => hybrid_context_pack_json(home, arguments)?,
+        "locate_context" => locate_context_json(home, arguments)?,
         "debug_trace_pack" => debug_trace_pack_json(home, arguments)?,
         "minimal_edit_context" => minimal_edit_context_json(home, arguments)?,
         "test_context" => test_context_json(home, arguments)?,
@@ -1727,12 +1731,43 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "repo_id": { "type": "string" },
                     "query": { "type": "string" },
+                    "include_paths": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Repository-relative paths to force into the pack before ranked results."
+                    },
+                    "profile": {
+                        "type": "string",
+                        "enum": ["tiny", "normal", "deep", "exhaustive"],
+                        "description": "Optional pack profile that sets sane limit/discovery/budget defaults unless explicitly overridden."
+                    },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 30, "default": 10 },
                     "discovery_limit": { "type": "integer", "minimum": 1, "maximum": 50 },
                     "token_budget": { "type": "integer", "minimum": 500, "maximum": 50000, "default": 6000 },
                     "lines_per_result": { "type": "integer", "minimum": 20, "maximum": 300, "default": 100 }
                 },
                 "required": ["repo_id", "query"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "locate_context",
+            "description": "Locate context for a stacktrace, failing test, diff, or pasted signal by composing diff_context, graph activation, and hybrid context packing.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_id": { "type": "string" },
+                    "signal": { "type": "string", "description": "Stacktrace, failing test name, pasted error, diff hint, or plain query." },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["auto", "stacktrace", "test", "diff", "query"],
+                        "default": "auto"
+                    },
+                    "base_ref": { "type": "string", "default": "HEAD" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 20, "default": 8 },
+                    "token_budget": { "type": "integer", "minimum": 500, "maximum": 50000, "default": 8000 }
+                },
+                "required": ["repo_id", "signal"],
                 "additionalProperties": false
             }
         },
@@ -2118,6 +2153,37 @@ fn tool_definitions() -> Value {
                     "max_depth": { "type": "integer", "minimum": 0, "maximum": 4, "default": 1 },
                     "max_edges": { "type": "integer", "minimum": 1, "maximum": 500, "default": 120 },
                     "include_exports": { "type": "boolean", "default": false }
+                },
+                "required": ["repo_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "graph_activation",
+            "description": "Rank a graph neighbourhood from seed paths, symbols, or a query. Use this when an agent needs the most relevant nearby files before fetching source.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_id": { "type": "string", "description": "Registered repository id." },
+                    "query": { "type": "string", "description": "Optional natural-language query used to discover seed paths when paths/symbols are omitted." },
+                    "paths": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Repository-relative seed paths."
+                    },
+                    "symbols": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Seed symbols resolved through indexed symbols."
+                    },
+                    "top_k": { "type": "integer", "minimum": 1, "maximum": 50, "default": 12 },
+                    "max_depth": { "type": "integer", "minimum": 0, "maximum": 4, "default": 2 },
+                    "direction": {
+                        "type": "string",
+                        "enum": ["both", "dependencies", "dependents"],
+                        "default": "both"
+                    },
+                    "token_budget": { "type": "integer", "minimum": 500, "maximum": 50000 }
                 },
                 "required": ["repo_id"],
                 "additionalProperties": false
@@ -6116,7 +6182,8 @@ fn hybrid_context_pack_json(home: &ContextHome, request: &Value) -> Result<Value
         .get("query")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let defaults = hybrid_context_pack_defaults(query);
+    let requested_profile = request.get("profile").and_then(Value::as_str);
+    let defaults = hybrid_context_pack_defaults(query, requested_profile);
     let limit = request
         .get("limit")
         .and_then(Value::as_u64)
@@ -6148,6 +6215,8 @@ fn hybrid_context_pack_json(home: &ContextHome, request: &Value) -> Result<Value
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let mut forced_include_paths = string_array_argument(request, "include_paths");
+    dedup_strings(&mut forced_include_paths);
     let mut include_paths = hybrid
         .get("recommended_next_call")
         .and_then(|call| call.get("include_paths"))
@@ -6164,6 +6233,10 @@ fn hybrid_context_pack_json(home: &ContextHome, request: &Value) -> Result<Value
             ))
             .then_with(|| left.cmp(right))
     });
+    for path in forced_include_paths.iter().rev() {
+        include_paths.retain(|candidate| candidate != path);
+        include_paths.insert(0, path.as_str());
+    }
     let effective_limit = limit.max(primary_pack_path_count(
         &include_paths,
         &hybrid_results_for_include,
@@ -6246,6 +6319,7 @@ fn hybrid_context_pack_json(home: &ContextHome, request: &Value) -> Result<Value
         "repo_id": repo_id,
         "query": query,
         "preset_applied": defaults.mode,
+        "profile": requested_profile.unwrap_or(defaults.mode),
         "requested_limit": limit,
         "discovery_limit": discovery_limit,
         "effective_limit": effective_limit,
@@ -6270,6 +6344,17 @@ fn hybrid_context_pack_json(home: &ContextHome, request: &Value) -> Result<Value
             "warnings": pack.get("warnings").cloned().unwrap_or(Value::Null),
             "metrics": pack.get("metrics").cloned().unwrap_or(Value::Null)
         },
+        "evidence_receipt": evidence_receipt_json(
+            "hybrid_context_pack",
+            repo_id,
+            query,
+            requested_profile.unwrap_or(defaults.mode),
+            &hybrid_results,
+            &spans,
+            pack.get("follow_ups").unwrap_or(&Value::Null),
+            pack.get("warnings").unwrap_or(&Value::Null),
+            &metrics
+        ),
         "recommended_next_calls": pack.get("follow_ups").cloned().unwrap_or(Value::Null)
         ,"markdown": markdown,
         "metrics": metrics
@@ -6422,6 +6507,55 @@ fn debug_trace_pack_json(home: &ContextHome, request: &Value) -> Result<Value> {
         "metrics": metrics
     });
     Ok(payload)
+}
+
+fn evidence_receipt_json(
+    tool: &str,
+    repo_id: &str,
+    query: &str,
+    profile: &str,
+    candidates: &[Value],
+    spans: &[Value],
+    follow_ups: &Value,
+    warnings: &Value,
+    metrics: &Value,
+) -> Value {
+    let included_paths = spans
+        .iter()
+        .filter_map(|span| span.get("path").and_then(Value::as_str))
+        .map(|path| {
+            json!({
+                "path": path,
+                "role": role_for_path(path),
+                "line_start": spans.iter().find(|span| span.get("path").and_then(Value::as_str) == Some(path)).and_then(|span| span.get("line_start")).cloned().unwrap_or(Value::Null),
+                "line_end": spans.iter().find(|span| span.get("path").and_then(Value::as_str) == Some(path)).and_then(|span| span.get("line_end")).cloned().unwrap_or(Value::Null),
+                "truncated": spans.iter().find(|span| span.get("path").and_then(Value::as_str) == Some(path)).and_then(|span| span.get("truncated")).cloned().unwrap_or(Value::Null)
+            })
+        })
+        .collect::<Vec<_>>();
+    let candidate_paths = candidates
+        .iter()
+        .filter_map(|item| item.get("path").and_then(Value::as_str))
+        .take(20)
+        .collect::<Vec<_>>();
+    let follow_up_count = follow_ups.as_array().map(Vec::len).unwrap_or_default();
+    let warning_count = warnings.as_array().map(Vec::len).unwrap_or_default();
+    json!({
+        "schema": "repo-context.evidence_receipt.v1",
+        "tool": tool,
+        "repo_id": repo_id,
+        "query": query,
+        "profile": profile,
+        "candidate_count": candidates.len(),
+        "candidate_paths_sample": candidate_paths,
+        "included_count": included_paths.len(),
+        "included_paths": included_paths,
+        "follow_up_count": follow_up_count,
+        "warning_count": warning_count,
+        "warnings": warnings,
+        "metrics": metrics,
+        "source_of_truth": "exact repository source spans; model summaries are advisory only"
+    })
 }
 
 fn minimal_edit_context_json(home: &ContextHome, request: &Value) -> Result<Value> {
@@ -8874,6 +9008,161 @@ fn push_neighborhood_edge(
     true
 }
 
+fn graph_activation_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let started_at = Instant::now();
+    let repo_id = request
+        .get("repo_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let query = request
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut seed_paths = string_array_argument(request, "paths");
+    let seed_symbols = string_array_argument(request, "symbols");
+    let top_k = request
+        .get("top_k")
+        .and_then(Value::as_u64)
+        .unwrap_or(12)
+        .clamp(1, 50) as usize;
+    let max_depth = request
+        .get("max_depth")
+        .and_then(Value::as_u64)
+        .unwrap_or(2)
+        .min(4) as usize;
+    let direction = request
+        .get("direction")
+        .and_then(Value::as_str)
+        .unwrap_or("both");
+    if seed_paths.is_empty() && seed_symbols.is_empty() && !query.trim().is_empty() {
+        let discovered = hybrid_search_json(
+            home,
+            &json!({"repo_id": repo_id, "query": query, "limit": top_k.min(8), "vector_limit": 20}),
+        )?;
+        seed_paths.extend(
+            discovered
+                .get("results")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|item| item.get("path").and_then(Value::as_str))
+                .take(5)
+                .map(ToString::to_string),
+        );
+    }
+    dedup_strings(&mut seed_paths);
+    let graph = graph_neighborhood_json(
+        home,
+        &json!({
+            "repo_id": repo_id,
+            "paths": seed_paths,
+            "symbols": seed_symbols,
+            "direction": direction,
+            "max_depth": max_depth,
+            "max_edges": top_k.saturating_mul(20).clamp(40, 500)
+        }),
+    )?;
+    let nodes = graph
+        .get("nodes")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let edges = graph
+        .get("edges")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut degree = BTreeMap::<String, usize>::new();
+    for item in &edges {
+        if let Some(edge) = item.get("edge") {
+            if let Some(path) = edge.get("path").and_then(Value::as_str) {
+                *degree.entry(path.to_string()).or_default() += 1;
+            }
+            if let Some(path) = edge.get("target_path").and_then(Value::as_str) {
+                *degree.entry(path.to_string()).or_default() += 1;
+            }
+        }
+    }
+    let mut ranked = nodes
+        .iter()
+        .filter_map(|node| {
+            let path = node.get("path").and_then(Value::as_str)?;
+            let depth = node.get("depth").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let role = role_for_path(path);
+            let role_bonus = match role {
+                "route" | "model" | "schema" | "hook" | "test" => 0.3,
+                "component" | "page" => 0.2,
+                _ => 0.0,
+            };
+            let seed_bonus = if node.get("seed").and_then(Value::as_bool) == Some(true) {
+                1.0
+            } else {
+                0.0
+            };
+            let depth_bonus = 1.0 / (depth as f64 + 1.0);
+            let graph_bonus = (*degree.get(path).unwrap_or(&0) as f64).min(8.0) * 0.05;
+            Some(json!({
+                "path": path,
+                "role": role,
+                "depth": depth,
+                "score": seed_bonus + depth_bonus + role_bonus + graph_bonus,
+                "degree": degree.get(path).copied().unwrap_or_default(),
+                "seed": node.get("seed").cloned().unwrap_or(Value::Bool(false)),
+                "signals": ["graph_activation", "neighborhood_rank"]
+            }))
+        })
+        .collect::<Vec<_>>();
+    ranked.sort_by(|left, right| {
+        let left_score = left
+            .get("score")
+            .and_then(Value::as_f64)
+            .unwrap_or_default();
+        let right_score = right
+            .get("score")
+            .and_then(Value::as_f64)
+            .unwrap_or_default();
+        right_score
+            .partial_cmp(&left_score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                left.get("path")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .cmp(
+                        right
+                            .get("path")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default(),
+                    )
+            })
+    });
+    ranked.truncate(top_k);
+    let markdown = markdown_graph_activation(repo_id, query, direction, max_depth, &ranked, &graph);
+    let metrics = response_metrics(started_at, &markdown, Some(ranked.len()), None);
+    Ok(json!({
+        "ok": true,
+        "format": "json+markdown",
+        "repo_id": repo_id,
+        "query": query,
+        "direction": direction,
+        "max_depth": max_depth,
+        "top_k": top_k,
+        "ranked": ranked,
+        "graph": {
+            "seed_paths": graph.get("seed_paths").cloned().unwrap_or(Value::Null),
+            "seed_symbols": graph.get("seed_symbols").cloned().unwrap_or(Value::Null),
+            "depth_counts": graph.get("depth_counts").cloned().unwrap_or(Value::Null),
+            "warnings": graph.get("warnings").cloned().unwrap_or(Value::Null)
+        },
+        "follow_ups": [
+            {"tool": "context_compact", "repo_id": repo_id, "paths": ranked.iter().filter_map(|item| item.get("path").and_then(Value::as_str)).take(8).collect::<Vec<_>>(), "mode": "signatures"},
+            {"tool": "impact_context", "repo_id": repo_id, "paths": ranked.iter().filter_map(|item| item.get("path").and_then(Value::as_str)).take(3).collect::<Vec<_>>(), "token_budget": request.get("token_budget").cloned().unwrap_or(json!(8000))}
+        ],
+        "markdown": markdown,
+        "metrics": metrics
+    }))
+}
+
 fn who_uses_json(home: &ContextHome, request: &Value) -> Result<Value> {
     let started_at = Instant::now();
     let repo_id = request
@@ -10182,6 +10471,171 @@ fn diff_context_json(home: &ContextHome, request: &Value) -> Result<Value> {
         "markdown": markdown,
         "metrics": metrics
     }))
+}
+
+fn locate_context_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let started_at = Instant::now();
+    let repo_id = request
+        .get("repo_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let signal = request
+        .get("signal")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let requested_kind = request
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("auto");
+    let kind = if requested_kind == "auto" {
+        infer_locator_kind(signal)
+    } else {
+        requested_kind.to_string()
+    };
+    let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(8) as usize;
+    let token_budget = request
+        .get("token_budget")
+        .and_then(Value::as_u64)
+        .unwrap_or(8000);
+    let base_ref = request
+        .get("base_ref")
+        .and_then(Value::as_str)
+        .unwrap_or("HEAD");
+    let extracted_paths = extract_signal_paths(signal);
+    let (primary, activation, pack) = if kind == "diff" {
+        let diff = diff_context_json(
+            home,
+            &json!({
+                "repo_id": repo_id,
+                "base_ref": base_ref,
+                "include_untracked": true,
+                "max_files": limit,
+                "max_lines_per_file": 160
+            }),
+        )?;
+        (diff, Value::Null, Value::Null)
+    } else {
+        let activation = graph_activation_json(
+            home,
+            &json!({
+                "repo_id": repo_id,
+                "query": signal,
+                "paths": extracted_paths,
+                "top_k": limit,
+                "max_depth": 2,
+                "direction": "both",
+                "token_budget": token_budget
+            }),
+        )?;
+        let ranked_paths = activation
+            .get("ranked")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item.get("path").and_then(Value::as_str))
+            .take(limit)
+            .collect::<Vec<_>>();
+        let pack = hybrid_context_pack_json(
+            home,
+            &json!({
+                "repo_id": repo_id,
+                "query": signal,
+                "profile": if kind == "stacktrace" { "normal" } else { "tiny" },
+                "include_paths": ranked_paths,
+                "limit": limit,
+                "token_budget": token_budget
+            }),
+        )?;
+        (Value::Null, activation, pack)
+    };
+    let markdown = markdown_locate_context(repo_id, signal, &kind, &primary, &activation, &pack);
+    let metrics = response_metrics(started_at, &markdown, None, None);
+    Ok(json!({
+        "ok": true,
+        "format": "json+markdown",
+        "repo_id": repo_id,
+        "signal": signal,
+        "kind": kind,
+        "base_ref": base_ref,
+        "extracted_paths": extracted_paths,
+        "primary": primary,
+        "activation": activation,
+        "pack": pack,
+        "recommended_next_calls": locator_next_calls(repo_id, &kind, base_ref, signal),
+        "markdown": markdown,
+        "metrics": metrics
+    }))
+}
+
+fn infer_locator_kind(signal: &str) -> String {
+    let normalized = signal.to_ascii_lowercase();
+    if normalized.contains("diff --git")
+        || normalized.contains("@@")
+        || normalized.contains("changed file")
+    {
+        "diff".to_string()
+    } else if normalized.contains("_test.")
+        || normalized.contains(".spec.")
+        || normalized.contains(".test.")
+        || normalized.contains("failing test")
+        || normalized.contains("test failed")
+    {
+        "test".to_string()
+    } else if normalized.contains("stacktrace")
+        || normalized.contains("traceback")
+        || normalized.contains(" at ")
+        || normalized.contains(".rs:")
+        || normalized.contains(".go:")
+        || normalized.contains(".ts:")
+        || normalized.contains(".tsx:")
+        || normalized.contains(".js:")
+    {
+        "stacktrace".to_string()
+    } else {
+        "query".to_string()
+    }
+}
+
+fn extract_signal_paths(signal: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    for raw in signal.split_whitespace() {
+        let token = raw
+            .trim_matches(|ch: char| {
+                matches!(ch, '"' | '\'' | '`' | '(' | ')' | '[' | ']' | ',' | ';')
+            })
+            .trim_start_matches("file://");
+        let candidate = token
+            .split_once(':')
+            .map(|(path, _)| path)
+            .unwrap_or(token)
+            .trim_start_matches("./");
+        if candidate.contains('/')
+            && [
+                ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".py", ".java", ".c", ".cpp", ".h",
+            ]
+            .iter()
+            .any(|ext| candidate.ends_with(ext))
+        {
+            paths.push(candidate.to_string());
+        }
+    }
+    dedup_strings(&mut paths);
+    paths
+}
+
+fn locator_next_calls(repo_id: &str, kind: &str, base_ref: &str, signal: &str) -> Vec<Value> {
+    match kind {
+        "diff" => vec![
+            json!({"tool": "impact_context", "repo_id": repo_id, "base_ref": base_ref, "include_tests": true, "token_budget": 8000}),
+        ],
+        "stacktrace" => vec![
+            json!({"tool": "graph_activation", "repo_id": repo_id, "query": signal, "top_k": 12}),
+        ],
+        "test" => vec![json!({"tool": "test_context", "repo_id": repo_id, "query": signal})],
+        _ => vec![
+            json!({"tool": "hybrid_context_pack", "repo_id": repo_id, "query": signal, "profile": "normal"}),
+        ],
+    }
 }
 
 fn grep_ast_json(home: &ContextHome, request: &Value) -> Result<Value> {
@@ -12587,6 +13041,50 @@ fn context_pack_preset_items(repo_id: &str, query: &str) -> Vec<Value> {
             },
             "why": "Plans what to complete, partially include, or omit before fetching source."
         }),
+        json!({
+            "mode": "profile_tiny",
+            "label": "Tiny pack profile",
+            "recommended_tool": "hybrid_context_pack",
+            "arguments": {
+                "repo_id": repo_id,
+                "query": query,
+                "profile": "tiny"
+            },
+            "why": "Fast orientation profile for low token budgets."
+        }),
+        json!({
+            "mode": "profile_normal",
+            "label": "Normal pack profile",
+            "recommended_tool": "hybrid_context_pack",
+            "arguments": {
+                "repo_id": repo_id,
+                "query": query,
+                "profile": "normal"
+            },
+            "why": "Default agent-working profile for most architecture and debugging tasks."
+        }),
+        json!({
+            "mode": "profile_deep",
+            "label": "Deep pack profile",
+            "recommended_tool": "hybrid_context_pack",
+            "arguments": {
+                "repo_id": repo_id,
+                "query": query,
+                "profile": "deep"
+            },
+            "why": "Larger pack for broad reviews when the model has enough context budget."
+        }),
+        json!({
+            "mode": "profile_exhaustive",
+            "label": "Exhaustive pack profile",
+            "recommended_tool": "hybrid_context_pack",
+            "arguments": {
+                "repo_id": repo_id,
+                "query": query,
+                "profile": "exhaustive"
+            },
+            "why": "Maximum local pack before switching to targeted follow-up calls."
+        }),
     ]
 }
 
@@ -12599,7 +13097,48 @@ struct HybridContextPackDefaults {
     lines_per_result: u64,
 }
 
-fn hybrid_context_pack_defaults(query: &str) -> HybridContextPackDefaults {
+fn hybrid_context_pack_defaults(query: &str, profile: Option<&str>) -> HybridContextPackDefaults {
+    if let Some(profile) = profile {
+        match profile {
+            "tiny" => {
+                return HybridContextPackDefaults {
+                    mode: "tiny",
+                    limit: 4,
+                    discovery_limit: 8,
+                    token_budget: 3500,
+                    lines_per_result: 80,
+                }
+            }
+            "normal" => {
+                return HybridContextPackDefaults {
+                    mode: "normal",
+                    limit: 8,
+                    discovery_limit: 14,
+                    token_budget: 8000,
+                    lines_per_result: 120,
+                }
+            }
+            "deep" => {
+                return HybridContextPackDefaults {
+                    mode: "deep",
+                    limit: 12,
+                    discovery_limit: 24,
+                    token_budget: 14000,
+                    lines_per_result: 180,
+                }
+            }
+            "exhaustive" => {
+                return HybridContextPackDefaults {
+                    mode: "exhaustive",
+                    limit: 20,
+                    discovery_limit: 40,
+                    token_budget: 28000,
+                    lines_per_result: 240,
+                }
+            }
+            _ => {}
+        }
+    }
     let normalized = query.to_ascii_lowercase();
     if normalized.contains("debug")
         || normalized.contains("bug")
@@ -13746,6 +14285,97 @@ fn markdown_graph_neighborhood(
     }
     if edges.len() > 120 {
         markdown.push_str(&format!("- ... {} more edges omitted\n", edges.len() - 120));
+    }
+    markdown
+}
+
+fn markdown_graph_activation(
+    repo_id: &str,
+    query: &str,
+    direction: &str,
+    max_depth: usize,
+    ranked: &[Value],
+    graph: &Value,
+) -> String {
+    let mut markdown = String::new();
+    markdown.push_str("---\n");
+    markdown.push_str("tool: graph_activation\n");
+    markdown.push_str(&format!("repo_id: {}\n", yaml_string(repo_id)));
+    markdown.push_str(&format!("query: {}\n", yaml_string(query)));
+    markdown.push_str(&format!("direction: {}\n", yaml_string(direction)));
+    markdown.push_str(&format!("max_depth: {}\n", max_depth));
+    markdown.push_str(&format!("ranked: {}\n", ranked.len()));
+    markdown.push_str("---\n\n");
+    markdown.push_str("## Ranked Graph Neighborhood\n\n");
+    for (index, item) in ranked.iter().enumerate() {
+        markdown.push_str(&format!(
+            "{}. `{}` role={} depth={} degree={} score={:.3}\n",
+            index + 1,
+            item.get("path").and_then(Value::as_str).unwrap_or_default(),
+            item.get("role").and_then(Value::as_str).unwrap_or("source"),
+            item.get("depth")
+                .and_then(Value::as_u64)
+                .unwrap_or_default(),
+            item.get("degree")
+                .and_then(Value::as_u64)
+                .unwrap_or_default(),
+            item.get("score")
+                .and_then(Value::as_f64)
+                .unwrap_or_default()
+        ));
+    }
+    if let Some(depth_counts) = graph.get("depth_counts").and_then(Value::as_array) {
+        markdown.push_str("\n## Traversal\n\n");
+        for row in depth_counts {
+            markdown.push_str(&format!(
+                "- depth {}: frontier={} new_nodes={} new_edges={}\n",
+                row.get("depth").and_then(Value::as_u64).unwrap_or_default(),
+                row.get("frontier")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default(),
+                row.get("new_nodes")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default(),
+                row.get("new_edges")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default()
+            ));
+        }
+    }
+    markdown
+}
+
+fn markdown_locate_context(
+    repo_id: &str,
+    signal: &str,
+    kind: &str,
+    primary: &Value,
+    activation: &Value,
+    pack: &Value,
+) -> String {
+    let mut markdown = String::new();
+    markdown.push_str("---\n");
+    markdown.push_str("tool: locate_context\n");
+    markdown.push_str(&format!("repo_id: {}\n", yaml_string(repo_id)));
+    markdown.push_str(&format!("kind: {}\n", yaml_string(kind)));
+    markdown.push_str("---\n\n");
+    markdown.push_str("## Signal\n\n```text\n");
+    markdown.push_str(signal);
+    markdown.push_str("\n```\n\n");
+    if let Some(text) = primary.get("markdown").and_then(Value::as_str) {
+        markdown.push_str("## Diff Context\n\n");
+        markdown.push_str(text);
+        markdown.push('\n');
+    }
+    if let Some(text) = activation.get("markdown").and_then(Value::as_str) {
+        markdown.push_str("## Graph Activation\n\n");
+        markdown.push_str(text);
+        markdown.push('\n');
+    }
+    if let Some(text) = pack.get("markdown").and_then(Value::as_str) {
+        markdown.push_str("## Packed Context\n\n");
+        markdown.push_str(text);
+        markdown.push('\n');
     }
     markdown
 }
@@ -16619,8 +17249,10 @@ mod tests {
             "security_report",
             "agent_readiness_report",
             "graph_neighborhood",
+            "graph_activation",
             "wiring_search",
             "go_analyze",
+            "locate_context",
             "context_pack_presets",
             "benchmark_suites",
             "local_model_status",
@@ -16672,16 +17304,54 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(modes.contains(&"debug"));
         assert!(modes.contains(&"budget"));
+        assert!(modes.contains(&"profile_tiny"));
+        assert!(modes.contains(&"profile_exhaustive"));
     }
 
     #[test]
     fn hybrid_context_pack_architecture_defaults_match_preset() {
-        let defaults = hybrid_context_pack_defaults("evaluate invoice architecture");
+        let defaults = hybrid_context_pack_defaults("evaluate invoice architecture", None);
         assert_eq!(defaults.mode, "architecture");
         assert_eq!(defaults.limit, 8);
         assert_eq!(defaults.discovery_limit, 14);
         assert_eq!(defaults.token_budget, 8000);
         assert_eq!(defaults.lines_per_result, 140);
+    }
+
+    #[test]
+    fn hybrid_context_pack_profiles_override_query_defaults() {
+        let tiny = hybrid_context_pack_defaults("evaluate invoice architecture", Some("tiny"));
+        assert_eq!(tiny.mode, "tiny");
+        assert_eq!(tiny.limit, 4);
+        assert_eq!(tiny.discovery_limit, 8);
+        assert_eq!(tiny.token_budget, 3500);
+
+        let exhaustive = hybrid_context_pack_defaults("debug invoice link bug", Some("exhaustive"));
+        assert_eq!(exhaustive.mode, "exhaustive");
+        assert_eq!(exhaustive.limit, 20);
+        assert_eq!(exhaustive.discovery_limit, 40);
+        assert_eq!(exhaustive.lines_per_result, 240);
+    }
+
+    #[test]
+    fn locator_kind_inference_handles_diff_tests_and_stacktraces() {
+        assert_eq!(
+            infer_locator_kind("diff --git a/src/a.ts b/src/a.ts"),
+            "diff"
+        );
+        assert_eq!(infer_locator_kind("TestFoo failed in user_test.go"), "test");
+        assert_eq!(
+            infer_locator_kind("Traceback app/routes/invoice.ts:42"),
+            "stacktrace"
+        );
+        assert_eq!(infer_locator_kind("invoice architecture"), "query");
+    }
+
+    #[test]
+    fn signal_path_extraction_pulls_repo_relative_paths() {
+        let paths = extract_signal_paths("panic at internal/server/routes.go:123 and src/app.ts:9");
+        assert!(paths.contains(&"internal/server/routes.go".to_string()));
+        assert!(paths.contains(&"src/app.ts".to_string()));
     }
 
     #[test]
