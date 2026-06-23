@@ -329,6 +329,16 @@ pub fn example_argument_variants(tool_name: &str) -> Vec<Value> {
                 "arguments": {"repo_id": "<repo_id>", "query": "InvoiceService", "language": "typescript", "limit": 8, "context_lines": 6, "token_budget": 6000}
             }),
         ],
+        "go_analyze" => vec![
+            json!({
+                "label": "typed_symbol_facts",
+                "arguments": {"repo_id": "<repo_id>", "symbol": "RateLimiter", "limit": 20}
+            }),
+            json!({
+                "label": "typed_interface_check",
+                "arguments": {"repo_id": "<repo_id>", "symbol": "Store", "limit": 30}
+            }),
+        ],
         _ => Vec::new(),
     }
 }

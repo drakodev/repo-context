@@ -4,6 +4,7 @@ mod tool_authoring;
 
 use repo_context_core::ast_search::{grep_ast, AstSearchOptions, AstSearchResult};
 use repo_context_core::fs_layout::ContextHome;
+use repo_context_core::go_analyzer::{run_go_analyzer, GoAnalyzerOptions};
 use repo_context_core::graph::{dependency_map, who_uses, DependencyMap, GraphEdge, WhoUses};
 use repo_context_core::index::index_repository_paths;
 use repo_context_core::merkle::{repo_merkle_tree, MerkleTree};
@@ -432,6 +433,7 @@ fn handle_json_command(home: &ContextHome, line: &str) -> Result<Option<Value>> 
         "who_uses" => who_uses_json(home, &request),
         "reference_context" => reference_context_json(home, &request),
         "wiring_search" => wiring_search_json(home, &request),
+        "go_analyze" => go_analyze_json(home, &request),
         "task_context" => task_context_json(home, &request),
         "impact_context" => impact_context_json(home, &request),
         "grep_ast" => grep_ast_json(home, &request),
@@ -589,6 +591,7 @@ fn call_tool(home: &ContextHome, request: &Value) -> Result<Value> {
         "who_uses" => who_uses_json(home, arguments)?,
         "reference_context" => reference_context_json(home, arguments)?,
         "wiring_search" => wiring_search_json(home, arguments)?,
+        "go_analyze" => go_analyze_json(home, arguments)?,
         "task_context" => task_context_json(home, arguments)?,
         "impact_context" => impact_context_json(home, arguments)?,
         "grep_ast" => grep_ast_json(home, arguments)?,
@@ -2218,6 +2221,29 @@ fn tool_definitions() -> Value {
                     }
                 },
                 "required": ["repo_id", "query"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "go_analyze",
+            "description": "Run the embedded typed Go analyzer and return bounded JSON facts for definitions, references, and interface implementations. Use this for Go symbols when graph search needs compiler/type confidence.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_id": { "type": "string", "description": "Registered repository id." },
+                    "symbol": {
+                        "type": "string",
+                        "description": "Optional symbol substring filter, such as RateLimiter or Handler. Strongly recommended to keep output focused."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200,
+                        "default": 40,
+                        "description": "Maximum facts per package per category."
+                    }
+                },
+                "required": ["repo_id"],
                 "additionalProperties": false
             }
         },
@@ -8999,6 +9025,147 @@ fn go_reference_next_calls(repo_id: &str, query: &str) -> Vec<Value> {
         }
     }));
     calls
+}
+
+fn go_analyze_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let started_at = Instant::now();
+    let repo_id = request
+        .get("repo_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let symbol = request
+        .get("symbol")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(40) as usize;
+    let repo = repository_by_id(home, repo_id)?;
+    let analyzer_json = run_go_analyzer(
+        home,
+        &repo,
+        &GoAnalyzerOptions {
+            symbol: symbol.clone(),
+            limit,
+        },
+    )?;
+    let analyzer = serde_json::from_str::<Value>(&analyzer_json)?;
+    let metrics = analyzer
+        .get("metrics")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let packages = analyzer
+        .get("packages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let type_check_failures = metrics
+        .get("type_check_failures")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let symbol_text = symbol.as_deref().unwrap_or("");
+    let mut recommended_next_calls = Vec::new();
+    if !symbol_text.is_empty() {
+        recommended_next_calls.push(json!({
+            "tool": "wiring_search",
+            "priority": "typed_follow_up",
+            "reason": "Compare typed facts with graph, source spans, and structural fallback context.",
+            "arguments": {
+                "repo_id": repo_id,
+                "query": symbol_text,
+                "language": "go",
+                "token_budget": 6000
+            }
+        }));
+        if type_check_failures > 0 {
+            recommended_next_calls.push(json!({
+                "tool": "grep_ast",
+                "priority": "partial_typecheck_fallback",
+                "reason": "The typed analyzer is partial because some packages failed type-checking; structural search can still find unresolved call sites.",
+                "arguments": {
+                    "repo_id": repo_id,
+                    "language": "go",
+                    "pattern": "$RECV.$METHOD($$$ARGS)",
+                    "limit": 20,
+                    "max_excerpt_chars": 240
+                }
+            }));
+        }
+    }
+    let markdown = markdown_go_analyze(
+        repo_id,
+        symbol.as_deref(),
+        &metrics,
+        packages.len(),
+        type_check_failures,
+    );
+    let response_metrics = response_metrics(started_at, &markdown, Some(packages.len()), None);
+    Ok(json!({
+        "ok": true,
+        "format": "json+markdown",
+        "repo_id": repo_id,
+        "symbol": symbol,
+        "limit": limit,
+        "metrics": metrics,
+        "packages": packages,
+        "recommended_next_calls": recommended_next_calls,
+        "markdown": markdown,
+        "response_metrics": response_metrics
+    }))
+}
+
+fn markdown_go_analyze(
+    repo_id: &str,
+    symbol: Option<&str>,
+    metrics: &Value,
+    matched_packages: usize,
+    type_check_failures: u64,
+) -> String {
+    let mut markdown = String::new();
+    markdown.push_str("---\n");
+    markdown.push_str("tool: go_analyze\n");
+    markdown.push_str(&format!("repo_id: {repo_id}\n"));
+    markdown.push_str("---\n\n");
+    markdown.push_str("## typed Go analyzer\n\n");
+    if let Some(symbol) = symbol.filter(|value| !value.is_empty()) {
+        markdown.push_str(&format!("- symbol: `{symbol}`\n"));
+    }
+    markdown.push_str(&format!(
+        "- packages: `{}`\n",
+        metrics.get("packages").and_then(Value::as_u64).unwrap_or(0)
+    ));
+    markdown.push_str(&format!(
+        "- typed_packages: `{}`\n",
+        metrics
+            .get("typed_packages")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    ));
+    markdown.push_str(&format!("- matched_packages: `{matched_packages}`\n"));
+    markdown.push_str(&format!(
+        "- definitions: `{}`\n",
+        metrics
+            .get("definitions")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    ));
+    markdown.push_str(&format!(
+        "- references: `{}`\n",
+        metrics
+            .get("references")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    ));
+    markdown.push_str(&format!(
+        "- implementations: `{}`\n",
+        metrics
+            .get("implementations")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    ));
+    markdown.push_str(&format!("- type_check_failures: `{type_check_failures}`\n"));
+    if type_check_failures > 0 {
+        markdown.push_str("\nTyped facts are useful but partial because some packages did not type-check, usually due unavailable third-party export data. Pair this with `wiring_search` or `grep_ast` for unresolved wiring.\n");
+    }
+    markdown
 }
 
 fn wiring_search_json(home: &ContextHome, request: &Value) -> Result<Value> {
@@ -16453,6 +16620,7 @@ mod tests {
             "agent_readiness_report",
             "graph_neighborhood",
             "wiring_search",
+            "go_analyze",
             "context_pack_presets",
             "benchmark_suites",
             "local_model_status",
