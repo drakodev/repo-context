@@ -127,7 +127,10 @@ Go smoke:
 ```bash
 target/debug/repo-context --home ~/.repo-context validate go <repo-id-or-path> --symbol <symbol> --markdown
 target/debug/repo-context --home ~/.repo-context go-analyze <repo-id-or-path> --symbol <symbol> --limit 20
+target/debug/repo-context --home ~/.repo-context go-analyze <repo-id-or-path> --symbol RateLimiter.Limit --limit 30
 ```
+
+`go-analyze` accepts exact method queries such as `Type.Method` and uses typed facts plus package-aware AST recovery to find common constructor-to-method wiring like `rl := oauth.NewRateLimiter(...)` followed by `rl.Limit(...)`.
 
 Single-repo readiness:
 

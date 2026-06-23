@@ -85,6 +85,7 @@ type Analyzer struct {
 	cache    map[string]*CheckedPackage
 	checking map[string]bool
 	fallback types.Importer
+	methods  map[string][]string
 }
 
 type CheckedPackage struct {
@@ -142,7 +143,7 @@ func NewAnalyzer(repo string, packages []GoListPackage, symbol string, limit int
 	for _, pkg := range packages {
 		packageMap[pkg.ImportPath] = pkg
 	}
-	return &Analyzer{
+	analyzer := &Analyzer{
 		repo:     repo,
 		symbol:   symbol,
 		limit:    limit,
@@ -150,7 +151,10 @@ func NewAnalyzer(repo string, packages []GoListPackage, symbol string, limit int
 		cache:    map[string]*CheckedPackage{},
 		checking: map[string]bool{},
 		fallback: importer.Default(),
+		methods:  map[string][]string{},
 	}
+	analyzer.indexReceiverMethods()
+	return analyzer
 }
 
 func goList(repo string) ([]GoListPackage, error) {
@@ -199,11 +203,45 @@ func (a *Analyzer) analyzePackage(importPath string) PackageReport {
 		return report
 	}
 	report.Definitions = collectDefinitions(a.repo, checked.fset, checked.info, a.symbol, a.limit)
-	report.References = collectReferences(a.repo, checked.fset, checked.info, a.symbol, a.limit)
+	report.References = mergeReferences(
+		collectReferences(a.repo, checked.fset, checked.info, a.symbol, a.limit),
+		collectAstReferences(a.repo, checked.fset, checked.files, a.symbol, a.limit, a.methods),
+		a.limit,
+	)
 	if checked.typed != nil {
 		report.Implementations = collectImplementations(a.repo, checked.fset, checked.info, checked.typed, a.symbol, a.limit)
 	}
 	return report
+}
+
+func (a *Analyzer) indexReceiverMethods() {
+	for _, pkg := range a.packages {
+		fset := token.NewFileSet()
+		files := append([]string{}, pkg.GoFiles...)
+		sort.Strings(files)
+		for _, name := range files {
+			path := filepath.Join(pkg.Dir, name)
+			file, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				continue
+			}
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Recv == nil || len(fn.Recv.List) == 0 || fn.Name == nil {
+					continue
+				}
+				recv := receiverTypeName(fn.Recv.List[0].Type)
+				if recv == "" {
+					continue
+				}
+				target := pkg.ImportPath + "." + recv + "." + fn.Name.Name
+				a.methods[fn.Name.Name] = append(a.methods[fn.Name.Name], target)
+			}
+		}
+	}
+	for name := range a.methods {
+		sort.Strings(a.methods[name])
+	}
 }
 
 func (a *Analyzer) Import(path string) (*types.Package, error) {
@@ -280,12 +318,19 @@ func (a *Analyzer) check(importPath string) *CheckedPackage {
 func collectDefinitions(repo string, fset *token.FileSet, info *types.Info, symbol string, limit int) []SymbolFact {
 	var facts []SymbolFact
 	for ident, obj := range info.Defs {
-		if ident == nil || obj == nil || !matches(symbol, obj.Name()) {
+		if ident == nil || obj == nil {
+			continue
+		}
+		name := qualifiedName(obj)
+		if fn, ok := obj.(*types.Func); ok {
+			name = qualifiedFuncName(fn)
+		}
+		if !matches(symbol, obj.Name()) && !matches(symbol, name) {
 			continue
 		}
 		pos := fset.Position(ident.Pos())
 		facts = append(facts, SymbolFact{
-			Name:      qualifiedName(obj),
+			Name:      name,
 			Kind:      objectKind(obj),
 			File:      relPath(repo, pos.Filename),
 			Line:      pos.Line,
@@ -304,7 +349,14 @@ func collectDefinitions(repo string, fset *token.FileSet, info *types.Info, symb
 func collectReferences(repo string, fset *token.FileSet, info *types.Info, symbol string, limit int) []ReferenceFact {
 	var facts []ReferenceFact
 	for ident, obj := range info.Uses {
-		if ident == nil || obj == nil || !matches(symbol, ident.Name) && !matches(symbol, qualifiedName(obj)) {
+		if ident == nil || obj == nil {
+			continue
+		}
+		target := qualifiedName(obj)
+		if fn, ok := obj.(*types.Func); ok {
+			target = qualifiedFuncName(fn)
+		}
+		if !matches(symbol, ident.Name) && !matches(symbol, target) {
 			continue
 		}
 		pos := fset.Position(ident.Pos())
@@ -313,7 +365,7 @@ func collectReferences(repo string, fset *token.FileSet, info *types.Info, symbo
 			Kind:   objectKind(obj),
 			File:   relPath(repo, pos.Filename),
 			Line:   pos.Line,
-			Target: qualifiedName(obj),
+			Target: target,
 		})
 	}
 	sort.Slice(facts, func(i, j int) bool {
@@ -323,6 +375,173 @@ func collectReferences(repo string, fset *token.FileSet, info *types.Info, symbo
 		return facts[i].File < facts[j].File
 	})
 	return clamp(facts, limit)
+}
+
+func collectAstReferences(repo string, fset *token.FileSet, files []*ast.File, symbol string, limit int, methods map[string][]string) []ReferenceFact {
+	var facts []ReferenceFact
+	for _, file := range files {
+		imports := importAliases(file)
+		localTypes := inferLocalReceiverTypes(file, imports)
+		ast.Inspect(file, func(node ast.Node) bool {
+			sel, ok := node.(*ast.SelectorExpr)
+			if !ok || sel.Sel == nil {
+				return true
+			}
+			if ident, ok := sel.X.(*ast.Ident); ok {
+				if importPath, ok := imports[ident.Name]; ok {
+					target := importPath + "." + sel.Sel.Name
+					if matches(symbol, sel.Sel.Name) || matches(symbol, target) {
+						pos := fset.Position(sel.Sel.Pos())
+						facts = append(facts, ReferenceFact{
+							Name:   sel.Sel.Name,
+							Kind:   "ast_imported_selector",
+							File:   relPath(repo, pos.Filename),
+							Line:   pos.Line,
+							Target: target,
+						})
+					}
+				}
+			}
+			if ident, ok := sel.X.(*ast.Ident); ok {
+				receiverType := localTypes[ident.Name]
+				for _, target := range methodTargetsForSelector(symbol, sel.Sel.Name, receiverType, methods) {
+					pos := fset.Position(sel.Sel.Pos())
+					facts = append(facts, ReferenceFact{
+						Name:   sel.Sel.Name,
+						Kind:   "ast_receiver_method_candidate",
+						File:   relPath(repo, pos.Filename),
+						Line:   pos.Line,
+						Target: target,
+					})
+				}
+			}
+			return true
+		})
+	}
+	sort.Slice(facts, func(i, j int) bool {
+		if facts[i].File == facts[j].File {
+			if facts[i].Line == facts[j].Line {
+				return facts[i].Target < facts[j].Target
+			}
+			return facts[i].Line < facts[j].Line
+		}
+		return facts[i].File < facts[j].File
+	})
+	return clamp(facts, limit)
+}
+
+func importAliases(file *ast.File) map[string]string {
+	aliases := map[string]string{}
+	for _, spec := range file.Imports {
+		path := strings.Trim(spec.Path.Value, "\"")
+		if path == "" || path == "C" {
+			continue
+		}
+		name := filepath.Base(path)
+		if spec.Name != nil {
+			if spec.Name.Name == "_" || spec.Name.Name == "." {
+				continue
+			}
+			name = spec.Name.Name
+		}
+		aliases[name] = path
+	}
+	return aliases
+}
+
+func inferLocalReceiverTypes(file *ast.File, imports map[string]string) map[string]string {
+	typesByVar := map[string]string{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		assign, ok := node.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for i, rhs := range assign.Rhs {
+			if i >= len(assign.Lhs) {
+				continue
+			}
+			lhs, ok := assign.Lhs[i].(*ast.Ident)
+			if !ok || lhs.Name == "_" {
+				continue
+			}
+			typeName := inferredCallReturnType(rhs, imports)
+			if typeName != "" {
+				typesByVar[lhs.Name] = typeName
+			}
+		}
+		return true
+	})
+	return typesByVar
+}
+
+func inferredCallReturnType(expr ast.Expr, imports map[string]string) string {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return ""
+	}
+	switch fun := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		if ident, ok := fun.X.(*ast.Ident); ok {
+			if _, imported := imports[ident.Name]; imported {
+				return constructorReturnType(fun.Sel.Name)
+			}
+		}
+	case *ast.Ident:
+		return constructorReturnType(fun.Name)
+	}
+	return ""
+}
+
+func constructorReturnType(name string) string {
+	if strings.HasPrefix(name, "New") && len(name) > len("New") {
+		return strings.TrimPrefix(name, "New")
+	}
+	return ""
+}
+
+func methodTargetsForSelector(symbol, method, receiverType string, methods map[string][]string) []string {
+	if symbol == "" {
+		return nil
+	}
+	parts := strings.Split(symbol, ".")
+	if len(parts) < 2 || !strings.EqualFold(parts[len(parts)-1], method) {
+		return nil
+	}
+	typeName := strings.ToLower(parts[len(parts)-2])
+	if receiverType == "" || strings.ToLower(receiverType) != typeName {
+		return nil
+	}
+	var targets []string
+	for _, target := range methods[method] {
+		targetParts := strings.Split(target, ".")
+		if len(targetParts) >= 2 && strings.ToLower(targetParts[len(targetParts)-2]) == typeName {
+			targets = append(targets, target)
+		}
+	}
+	return targets
+}
+
+func mergeReferences(primary, fallback []ReferenceFact, limit int) []ReferenceFact {
+	seen := map[string]bool{}
+	var merged []ReferenceFact
+	for _, fact := range append(primary, fallback...) {
+		key := fact.File + ":" + fmt.Sprint(fact.Line) + ":" + fact.Name + ":" + fact.Target
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		merged = append(merged, fact)
+	}
+	sort.Slice(merged, func(i, j int) bool {
+		if merged[i].File == merged[j].File {
+			if merged[i].Line == merged[j].Line {
+				return merged[i].Target < merged[j].Target
+			}
+			return merged[i].Line < merged[j].Line
+		}
+		return merged[i].File < merged[j].File
+	})
+	return clamp(merged, limit)
 }
 
 func collectImplementations(repo string, fset *token.FileSet, info *types.Info, pkg *types.Package, symbol string, limit int) []ImplementsFact {
@@ -394,6 +613,52 @@ func qualifiedName(obj types.Object) string {
 		return obj.Pkg().Path()
 	}
 	return obj.Pkg().Path() + "." + obj.Name()
+}
+
+func qualifiedFuncName(fn *types.Func) string {
+	if fn == nil {
+		return ""
+	}
+	base := qualifiedName(fn)
+	sig, ok := fn.Type().(*types.Signature)
+	if !ok || sig.Recv() == nil {
+		return base
+	}
+	recv := receiverTypeFromType(sig.Recv().Type())
+	if recv == "" || fn.Pkg() == nil {
+		return base
+	}
+	return fn.Pkg().Path() + "." + recv + "." + fn.Name()
+}
+
+func receiverTypeFromType(typ types.Type) string {
+	switch t := typ.(type) {
+	case *types.Pointer:
+		return receiverTypeFromType(t.Elem())
+	case *types.Named:
+		if t.Obj() != nil {
+			return t.Obj().Name()
+		}
+	}
+	value := typ.String()
+	if idx := strings.LastIndex(value, "."); idx >= 0 && idx+1 < len(value) {
+		return strings.TrimPrefix(value[idx+1:], "*")
+	}
+	return strings.TrimPrefix(value, "*")
+}
+
+func receiverTypeName(expr ast.Expr) string {
+	switch value := expr.(type) {
+	case *ast.Ident:
+		return value.Name
+	case *ast.StarExpr:
+		return receiverTypeName(value.X)
+	case *ast.SelectorExpr:
+		if value.Sel != nil {
+			return value.Sel.Name
+		}
+	}
+	return ""
 }
 
 func qualifiedType(named *types.Named) string {
