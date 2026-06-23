@@ -1197,6 +1197,8 @@ fn validate_go_repository(
     });
 
     checks.push(go_ast_smoke_check(repo));
+    checks.push(go_route_framework_smoke_check(home, repo));
+    checks.push(go_test_context_smoke_check(repo));
 
     checks.push(ValidationCheck {
         level: if go_files > 0 && !lexical.is_empty() && representative_path.is_some() {
@@ -1281,6 +1283,147 @@ fn go_ast_smoke_check(repo: &repo_context_core::registry::RepositoryRecord) -> V
         detail: format!(
             "files_scanned={} total_matches={} {}",
             scanned,
+            total_matches,
+            details.join(" ")
+        ),
+    }
+}
+
+fn go_route_framework_smoke_check(
+    _home: &ContextHome,
+    repo: &repo_context_core::registry::RepositoryRecord,
+) -> ValidationCheck {
+    let patterns = [
+        ("gin_echo_fiber_chi_get", "$ROUTER.GET($$$ARGS)"),
+        ("gin_echo_fiber_chi_post", "$ROUTER.POST($$$ARGS)"),
+        ("stdlib_mux_handle", "$MUX.Handle($$$ARGS)"),
+        ("stdlib_mux_handle_func", "$MUX.HandleFunc($$$ARGS)"),
+        ("stdlib_handle_func", "http.HandleFunc($$$ARGS)"),
+    ];
+    let mut details = Vec::new();
+    let mut total_matches = 0usize;
+    let mut scanned = 0usize;
+    for (label, pattern) in patterns {
+        match grep_ast(
+            repo,
+            &AstSearchOptions {
+                pattern: pattern.to_string(),
+                language: Some("go".to_string()),
+                path_prefix: None,
+                limit: 12,
+                max_excerpt_chars: 180,
+            },
+        ) {
+            Ok(result) => {
+                scanned = scanned.max(result.files_scanned);
+                total_matches += result.matches.len();
+                details.push(format!("{label}={}", result.matches.len()));
+            }
+            Err(err) => details.push(format!("{label}=error({err})")),
+        }
+    }
+    let source_hits = go_route_source_hits(repo);
+    total_matches += source_hits.len();
+    details.push(format!("source_hits={}", source_hits.len()));
+    if !source_hits.is_empty() {
+        details.push(format!(
+            "sample={}",
+            source_hits
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+    }
+    ValidationCheck {
+        level: if total_matches > 0 {
+            ValidationLevel::Pass
+        } else {
+            ValidationLevel::Warn
+        },
+        name: "go route framework smoke".to_string(),
+        detail: format!(
+            "files_scanned={} route_matches={} {} frameworks=gin/echo/fiber/chi/net_http",
+            scanned,
+            total_matches,
+            details.join(" ")
+        ),
+    }
+}
+
+fn go_route_source_hits(repo: &repo_context_core::registry::RepositoryRecord) -> Vec<String> {
+    let route_tokens = [
+        ".GET(",
+        ".POST(",
+        ".PUT(",
+        ".PATCH(",
+        ".DELETE(",
+        ".Handle(",
+        ".HandleFunc(",
+        "http.HandleFunc(",
+        "gin.Context",
+        "echo.Context",
+        "fiber.Ctx",
+    ];
+    git_ls_files(&repo.canonical_path)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|path| path.ends_with(".go"))
+        .filter_map(|path| {
+            let full_path = repo.canonical_path.join(&path);
+            let content = fs::read_to_string(full_path).ok()?;
+            if route_tokens.iter().any(|token| content.contains(token)) {
+                Some(path)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn go_test_context_smoke_check(
+    repo: &repo_context_core::registry::RepositoryRecord,
+) -> ValidationCheck {
+    let test_files = git_ls_files(&repo.canonical_path)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|path| path.ends_with("_test.go"))
+        .count();
+    let patterns = [
+        ("test_functions", "func Test$NAME($$$ARGS) { $$$BODY }"),
+        ("table_cases", "[]struct { $$$BODY }"),
+    ];
+    let mut total_matches = 0usize;
+    let mut details = Vec::new();
+    for (label, pattern) in patterns {
+        match grep_ast(
+            repo,
+            &AstSearchOptions {
+                pattern: pattern.to_string(),
+                language: Some("go".to_string()),
+                path_prefix: None,
+                limit: 12,
+                max_excerpt_chars: 180,
+            },
+        ) {
+            Ok(result) => {
+                total_matches += result.matches.len();
+                details.push(format!("{label}={}", result.matches.len()));
+            }
+            Err(err) => details.push(format!("{label}=error({err})")),
+        }
+    }
+    ValidationCheck {
+        level: if test_files > 0 {
+            ValidationLevel::Pass
+        } else {
+            ValidationLevel::Warn
+        },
+        name: "go test context smoke".to_string(),
+        detail: format!(
+            "test_files={} ast_test_matches={} {}",
+            test_files,
             total_matches,
             details.join(" ")
         ),

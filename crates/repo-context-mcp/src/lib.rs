@@ -9028,6 +9028,8 @@ fn wiring_search_json(home: &ContextHome, request: &Value) -> Result<Value> {
         .get("include_structural_fallback")
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let graph_query = wiring_reference_query(language.as_deref(), query);
+    let lexical_query = wiring_lexical_query(language.as_deref(), query);
 
     let symbol_search = symbol_search_json(
         home,
@@ -9041,7 +9043,7 @@ fn wiring_search_json(home: &ContextHome, request: &Value) -> Result<Value> {
         home,
         &json!({
             "repo_id": repo_id,
-            "query": query,
+            "query": graph_query,
             "edge_kinds": ["reference"],
             "limit": limit
         }),
@@ -9050,7 +9052,7 @@ fn wiring_search_json(home: &ContextHome, request: &Value) -> Result<Value> {
         home,
         &json!({
             "repo_id": repo_id,
-            "query": query,
+            "query": graph_query,
             "edge_kinds": ["reference"],
             "cross_file_only": false,
             "limit": limit
@@ -9060,7 +9062,7 @@ fn wiring_search_json(home: &ContextHome, request: &Value) -> Result<Value> {
         home,
         &json!({
             "repo_id": repo_id,
-            "query": query,
+            "query": graph_query,
             "edge_kinds": ["reference"],
             "cross_file_only": false,
             "limit": limit,
@@ -9082,7 +9084,7 @@ fn wiring_search_json(home: &ContextHome, request: &Value) -> Result<Value> {
         home,
         &json!({
             "repo_id": repo_id,
-            "query": query,
+            "query": lexical_query,
             "limit": limit,
             "mode": "compact"
         }),
@@ -9125,6 +9127,11 @@ fn wiring_search_json(home: &ContextHome, request: &Value) -> Result<Value> {
         "repo_id": repo_id,
         "query": query,
         "language": language,
+        "expanded_queries": {
+            "definition_query": query,
+            "reference_query": graph_query,
+            "lexical_query": lexical_query
+        },
         "summary": summary,
         "symbol_search": compact_tool_payload(symbol_search),
         "graph_refs": compact_tool_payload(graph_refs),
@@ -9190,6 +9197,22 @@ fn wiring_patterns_for_language(language: &str, query: &str) -> Vec<String> {
         }
         _ => Vec::new(),
     }
+}
+
+fn wiring_reference_query<'a>(language: Option<&str>, query: &'a str) -> &'a str {
+    let query = query.trim();
+    if matches!(language, Some("go" | "golang")) {
+        if let Some((receiver, method)) = query.rsplit_once('.') {
+            if is_identifier_like(receiver) && is_identifier_like(method) {
+                return receiver;
+            }
+        }
+    }
+    query
+}
+
+fn wiring_lexical_query<'a>(language: Option<&str>, query: &'a str) -> &'a str {
+    wiring_reference_query(language, query)
 }
 
 fn is_identifier_like(value: &str) -> bool {
@@ -16578,6 +16601,22 @@ mod tests {
             .pointer("/arguments/language")
             .and_then(Value::as_str)
             == Some("go")));
+    }
+
+    #[test]
+    fn go_wiring_exact_method_queries_expand_for_reference_lookup() {
+        assert_eq!(
+            wiring_reference_query(Some("go"), "RateLimiter.Limit"),
+            "RateLimiter"
+        );
+        assert_eq!(
+            wiring_lexical_query(Some("golang"), "RateLimiter.Limit"),
+            "RateLimiter"
+        );
+        assert_eq!(
+            wiring_reference_query(Some("typescript"), "RateLimiter.Limit"),
+            "RateLimiter.Limit"
+        );
     }
 
     #[test]
