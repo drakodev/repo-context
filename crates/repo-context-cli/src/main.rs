@@ -41,7 +41,11 @@ fn main() {
 fn run() -> Result<()> {
     let mut args = env::args().skip(1).collect::<Vec<_>>();
     let explicit_home = extract_home(&mut args)?;
+    let should_remember_home = explicit_home.is_some();
     let home = ContextHome::resolve(explicit_home);
+    if should_remember_home {
+        remember_home(&home)?;
+    }
 
     let command = args.first().map(String::as_str).unwrap_or("help");
     match command {
@@ -130,6 +134,11 @@ Commands:
   bundle verify        Verify a beta bundle manifest, checksums, file sizes, and executable binary.
   bundle self-test     Verify a beta bundle, run bundled binary version, doctor, and validate beta --markdown. Add --strict for release-gate validation.
 
+Home resolution:
+  --home PATH wins and is remembered in ~/.repo-context-home.
+  REPO_CONTEXT_HOME wins when --home is omitted.
+  The remembered home is used next, then ~/.repo-context as the fallback.
+
 This is the initial single-binary spine for the local repository context MCP.
 "#
     );
@@ -174,6 +183,7 @@ fn build_metadata_inline() -> String {
 
 fn install(home: &ContextHome) -> Result<()> {
     let report = ensure_install(home)?;
+    remember_home(home)?;
 
     println!("repo-context installed at {}", home.root().display());
     println!("config: {}", created_status(report.config_created));
@@ -187,6 +197,12 @@ fn install(home: &ContextHome) -> Result<()> {
     println!("[mcp_servers.repo_context]");
     println!("command = \"repo-context\"");
     println!("args = [\"serve\", \"stdio\"]");
+    println!();
+    println!(
+        "remembered home: {}",
+        ContextHome::remembered_home_file().display()
+    );
+    println!("next time you can omit --home unless you want to override it.");
     Ok(())
 }
 
@@ -214,6 +230,18 @@ fn ensure_install(home: &ContextHome) -> Result<InstallReport> {
     })
 }
 
+fn remember_home(home: &ContextHome) -> Result<()> {
+    home.remember_as_default().map_err(|err| {
+        ContextError::Io(std::io::Error::new(
+            err.kind(),
+            format!(
+                "could not write remembered home {}: {err}",
+                ContextHome::remembered_home_file().display()
+            ),
+        ))
+    })
+}
+
 fn created_status(created: bool) -> &'static str {
     if created {
         "created"
@@ -233,6 +261,7 @@ fn setup(default_home: &ContextHome) -> Result<()> {
     let home = ContextHome::resolve(Some(expand_user_path(&home_input)));
     println!();
     let install_report = ensure_install(&home)?;
+    remember_home(&home)?;
     println!("repo-context installed at {}", home.root().display());
     println!("config: {}", created_status(install_report.config_created));
     println!(
@@ -242,6 +271,10 @@ fn setup(default_home: &ContextHome) -> Result<()> {
     println!(
         "snapshot store: {}",
         created_status(install_report.snapshots_created)
+    );
+    println!(
+        "remembered home: {}",
+        ContextHome::remembered_home_file().display()
     );
 
     println!();
@@ -1914,6 +1947,104 @@ fn tsjs_ast_smoke_check(repo: &repo_context_core::registry::RepositoryRecord) ->
     }
 }
 
+fn tsjs_framework_smoke_check(
+    repo: &repo_context_core::registry::RepositoryRecord,
+) -> ValidationCheck {
+    let patterns = [
+        ("express_get", "$APP.get($$$ARGS)", "javascript"),
+        ("express_post", "$APP.post($$$ARGS)", "javascript"),
+        ("hono_get", "$APP.get($$$ARGS)", "typescript"),
+        ("hono_post", "$APP.post($$$ARGS)", "typescript"),
+        (
+            "next_handler",
+            "export function $NAME($$$ARGS) { $$$BODY }",
+            "typescript",
+        ),
+        ("nestjs_controller", "@Controller($$$ARGS)", "typescript"),
+    ];
+    let mut details = Vec::new();
+    let mut total_matches = 0usize;
+    let mut scanned = 0usize;
+    for (label, pattern, language) in patterns {
+        match grep_ast(
+            repo,
+            &AstSearchOptions {
+                pattern: pattern.to_string(),
+                language: Some(language.to_string()),
+                path_prefix: None,
+                limit: 12,
+                max_excerpt_chars: 180,
+            },
+        ) {
+            Ok(result) => {
+                scanned = scanned.max(result.files_scanned);
+                total_matches += result.matches.len();
+                details.push(format!("{label}={}", result.matches.len()));
+            }
+            Err(err) => details.push(format!("{label}=error({err})")),
+        }
+    }
+    let source_hits = tsjs_framework_source_hits(repo);
+    total_matches += source_hits.len();
+    details.push(format!("source_hits={}", source_hits.len()));
+    if !source_hits.is_empty() {
+        details.push(format!(
+            "sample={}",
+            source_hits
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+    }
+    ValidationCheck {
+        level: if total_matches > 0 {
+            ValidationLevel::Pass
+        } else {
+            ValidationLevel::Warn
+        },
+        name: "ts/js framework smoke".to_string(),
+        detail: format!(
+            "files_scanned={} framework_matches={} {} frameworks=hono/express/next/nest",
+            scanned,
+            total_matches,
+            details.join(" ")
+        ),
+    }
+}
+
+fn tsjs_framework_source_hits(repo: &repo_context_core::registry::RepositoryRecord) -> Vec<String> {
+    let tokens = [
+        "new Hono",
+        "from 'hono'",
+        "from \"hono\"",
+        "express()",
+        "from 'express'",
+        "from \"express\"",
+        "@Controller",
+        "@Get(",
+        "@Post(",
+        "NextRequest",
+        "NextResponse",
+        "export async function GET",
+        "export async function POST",
+    ];
+    git_ls_files(&repo.canonical_path)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|path| is_tsjs_language_path(path))
+        .filter_map(|path| {
+            let content = fs::read_to_string(repo.canonical_path.join(&path)).ok()?;
+            if tokens.iter().any(|token| content.contains(token)) {
+                Some(path)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 fn validate_release(
     home: &ContextHome,
     mode: &str,
@@ -1924,6 +2055,7 @@ fn validate_release(
     let repositories = list_repositories(home)?;
     let mut release_checks = Vec::<ValidationCheck>::new();
     release_checks.extend(validate_release_installation(home));
+    release_checks.extend(validate_release_model_layers(home));
     release_checks.push(ValidationCheck {
         level: if repositories.is_empty() {
             ValidationLevel::Fail
@@ -2654,6 +2786,79 @@ fn validate_release_mcp_tools() -> Vec<ValidationCheck> {
     }]
 }
 
+fn validate_release_model_layers(home: &ContextHome) -> Vec<ValidationCheck> {
+    let mut checks = Vec::new();
+    match load_vector_config(home) {
+        Ok(config) => {
+            let status = embedding_provider_status(&config, None);
+            checks.push(ValidationCheck {
+                level: if status.provider == "deterministic" {
+                    ValidationLevel::Warn
+                } else if status.configured && status.compatible_with_qdrant {
+                    ValidationLevel::Pass
+                } else {
+                    ValidationLevel::Warn
+                },
+                name: "semantic embedding readiness".to_string(),
+                detail: if status.provider == "deterministic" {
+                    format!(
+                        "provider={} model={} semantic_similarity=limited next=configure embedding.provider=openai_compatible or ollama in config.toml",
+                        status.provider, status.model
+                    )
+                } else {
+                    format!(
+                        "provider={} model={} configured={} qdrant_compatible={} probe_ok={} error={}",
+                        status.provider,
+                        status.model,
+                        status.configured,
+                        status.compatible_with_qdrant,
+                        status.probe_ok,
+                        status.error.as_deref().unwrap_or("none")
+                    )
+                },
+            });
+        }
+        Err(err) => checks.push(ValidationCheck {
+            level: ValidationLevel::Warn,
+            name: "semantic embedding readiness".to_string(),
+            detail: err.to_string(),
+        }),
+    }
+
+    match load_local_model_config(home) {
+        Ok(config) => {
+            let status = local_model_status(&config, None);
+            checks.push(ValidationCheck {
+                level: if status.enabled && status.configured {
+                    ValidationLevel::Pass
+                } else {
+                    ValidationLevel::Warn
+                },
+                name: "coder layer readiness".to_string(),
+                detail: format!(
+                    "enabled={} provider={} model={} configured={} fallback={} next={}",
+                    status.enabled,
+                    status.provider,
+                    status.model,
+                    status.configured,
+                    status.fallback,
+                    if status.enabled {
+                        "optional_probe_with_doctor"
+                    } else {
+                        "enable local_model in config.toml for Gemma/VibeThinker-style summaries/rerank"
+                    }
+                ),
+            });
+        }
+        Err(err) => checks.push(ValidationCheck {
+            level: ValidationLevel::Warn,
+            name: "coder layer readiness".to_string(),
+            detail: err.to_string(),
+        }),
+    }
+    checks
+}
+
 fn validate_release_repository_extras(
     home: &ContextHome,
     repo: &repo_context_core::registry::RepositoryRecord,
@@ -2820,6 +3025,7 @@ fn validate_release_language_smokes(
 
     if has_tsjs {
         checks.push(tsjs_ast_smoke_check(repo));
+        checks.push(tsjs_framework_smoke_check(repo));
         checks.push(ValidationCheck {
             level: ValidationLevel::Pass,
             name: "ts/js release smoke guidance".to_string(),

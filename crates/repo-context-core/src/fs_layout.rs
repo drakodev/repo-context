@@ -1,4 +1,5 @@
 use std::env;
+use std::fs;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
@@ -18,10 +19,26 @@ impl ContextHome {
             };
         }
 
-        let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
-        Self {
-            root: PathBuf::from(home).join(".repo-context"),
+        if let Some(root) = remembered_home() {
+            return Self { root };
         }
+
+        Self {
+            root: default_home_root(),
+        }
+    }
+
+    pub fn remember_as_default(&self) -> std::io::Result<()> {
+        let path = remembered_home_file();
+        fs::write(path, self.root.to_string_lossy().as_bytes())
+    }
+
+    pub fn remembered_home_file() -> PathBuf {
+        remembered_home_file()
+    }
+
+    pub fn default_root() -> PathBuf {
+        default_home_root()
     }
 
     pub fn root(&self) -> PathBuf {
@@ -74,5 +91,46 @@ impl ContextHome {
 
     pub fn models_dir(&self) -> PathBuf {
         self.root.join("models")
+    }
+}
+
+fn default_home_root() -> PathBuf {
+    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join(".repo-context")
+}
+
+fn remembered_home_file() -> PathBuf {
+    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join(".repo-context-home")
+}
+
+fn remembered_home() -> Option<PathBuf> {
+    let content = fs::read_to_string(remembered_home_file()).ok()?;
+    let value = content.trim();
+    if value.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ContextHome;
+    use std::env;
+    use std::path::PathBuf;
+
+    #[test]
+    fn explicit_home_wins_over_defaults() {
+        let home = ContextHome::resolve(Some(PathBuf::from("/tmp/repo-context-test")));
+        assert_eq!(home.root(), PathBuf::from("/tmp/repo-context-test"));
+    }
+
+    #[test]
+    fn default_root_uses_repo_context_dir() {
+        let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        assert_eq!(
+            ContextHome::default_root(),
+            PathBuf::from(home).join(".repo-context")
+        );
     }
 }
