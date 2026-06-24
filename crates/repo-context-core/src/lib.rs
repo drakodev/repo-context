@@ -6,6 +6,7 @@ pub mod fs_layout;
 pub mod go_analyzer;
 pub mod graph;
 pub mod index;
+pub mod memory;
 pub mod merkle;
 pub mod parser;
 pub mod registry;
@@ -16,5 +17,6 @@ pub mod security;
 pub mod snapshot;
 pub mod span;
 pub mod vector;
+pub mod worktree;
 
 pub use error::{ContextError, Result};

@@ -1,0 +1,17 @@
+{
+  "home": "/Users/abhay/Projects/abhay/RepoContexts",
+  "binary": "/Users/abhay/Projects/abhay/CodexProjects/target/release/repo-context",
+  "output_dir": "benchmark-runs",
+  "repos": [
+    {
+      "repo_id": "medbil-v2-50c5021ef1aae1ee",
+      "suite": "ts_js",
+      "query": "evaluate invoice architecture and route contract quality"
+    },
+    {
+      "repo_id": "ai-sdr-go-e1a71554d8240d1c",
+      "suite": "go",
+      "query": "evaluate Go MCP server architecture, route wiring, and RateLimiter usage"
+    }
+  ]
+}

@@ -85,6 +85,10 @@ impl ContextHome {
         self.root.join("cache")
     }
 
+    pub fn memory_db_file(&self) -> PathBuf {
+        self.cache_dir().join("memory.db")
+    }
+
     pub fn qdrant_dir(&self) -> PathBuf {
         self.root.join("qdrant")
     }

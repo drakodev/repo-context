@@ -24,6 +24,7 @@ use repo_context_core::vector::{
     embedding_provider_status, load_local_model_config, load_vector_config, local_model_status,
     qdrant_status,
 };
+use repo_context_core::worktree::worktree_status;
 use repo_context_core::{ContextError, Result};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -112,6 +113,8 @@ Usage:
   repo-context [--home PATH] repo refresh REPO_PATH_OR_ID [--no-vector] [--allow-heavy-index] [--vector-limit N]
   repo-context [--home PATH] repo status [REPO_PATH_OR_ID]
   repo-context [--home PATH] repo init-gitignore PATH
+  repo-context [--home PATH] repo worktrees [REPO_PATH_OR_ID]
+  repo-context [--home PATH] repo sync-worktrees REPO_PATH_OR_ID
   repo-context [--home PATH] repo list
   repo-context [--home PATH] search QUERY [--repo REPO_PATH_OR_ID] [--limit N]
   repo-context [--home PATH] serve stdio
@@ -136,6 +139,8 @@ Commands:
   repo status          Print index freshness, dirty state, and indexed counts for one or all registered repositories.
   repo init-gitignore  Add recommended generated/heavy path ignores before indexing a new repository.
   repo list            List registered repositories.
+  repo worktrees       Discover registered and unregistered Git worktrees for a repo.
+  repo sync-worktrees  Register discovered sibling worktrees without indexing them.
   search               Run a local SQLite FTS search across one or more registered repositories.
   serve stdio          Start the MCP server over stdio for Claude Code, Codex, and IDE clients.
   snapshot init        Initialize the Git-backed SQLite index snapshot store.
@@ -678,6 +683,8 @@ fn repo(home: &ContextHome, args: &[String]) -> Result<()> {
         Some("remove") | Some("rm") => repo_remove(home, &args[1..]),
         Some("refresh") => repo_refresh(home, &args[1..]),
         Some("status") => repo_status(home, &args[1..]),
+        Some("worktrees") | Some("wt") => repo_worktrees(home, &args[1..]),
+        Some("sync-worktrees") | Some("sync-wt") => repo_sync_worktrees(home, &args[1..]),
         Some("init-gitignore") | Some("gitignore") => {
             let path = args.get(1).ok_or_else(|| {
                 ContextError::InvalidArgument("repo init-gitignore requires PATH".to_string())
@@ -703,7 +710,7 @@ fn repo(home: &ContextHome, args: &[String]) -> Result<()> {
             Ok(())
         }
         _ => Err(ContextError::InvalidArgument(
-            "repo command must be add, remove, refresh, status, init-gitignore, or list"
+            "repo command must be add, remove, refresh, status, worktrees, sync-worktrees, init-gitignore, or list"
                 .to_string(),
         )),
     }
@@ -855,6 +862,78 @@ fn repo_status(home: &ContextHome, args: &[String]) -> Result<()> {
                 );
             }
         }
+    }
+    Ok(())
+}
+
+fn repo_worktrees(home: &ContextHome, args: &[String]) -> Result<()> {
+    let repos = if let Some(repo_arg) = args.first() {
+        vec![resolve_repository(home, repo_arg)?]
+    } else {
+        list_repositories(home)?
+    };
+    for repo in repos {
+        let status = worktree_status(home, &repo)?;
+        println!("repo {}", status.repo_id);
+        println!("family {}", status.repo_family_id);
+        println!("branch {}", status.current_branch.as_deref().unwrap_or("-"));
+        println!(
+            "head {}",
+            status
+                .current_head
+                .as_deref()
+                .map(short_commit)
+                .unwrap_or("-")
+        );
+        if let Some(path) = status.git_common_dir.as_ref() {
+            println!("git_common_dir {}", path.display());
+        }
+        println!(
+            "worktrees registered={} discovered_unregistered={}",
+            status.registered_siblings, status.discovered_unregistered
+        );
+        for worktree in status.worktrees {
+            let registered = worktree.registered_repo_id.as_deref().unwrap_or("-");
+            let branch = worktree.branch.as_deref().unwrap_or(if worktree.detached {
+                "DETACHED"
+            } else {
+                "-"
+            });
+            println!(
+                "- {}\tbranch={}\thead={}\tregistered={}\tprunable={}",
+                worktree.path.display(),
+                branch,
+                worktree.head.as_deref().map(short_commit).unwrap_or("-"),
+                registered,
+                worktree.prunable
+            );
+        }
+        if status.discovered_unregistered > 0 {
+            println!("hint: repo-context repo sync-worktrees {}", status.repo_id);
+        }
+    }
+    Ok(())
+}
+
+fn repo_sync_worktrees(home: &ContextHome, args: &[String]) -> Result<()> {
+    let repo_arg = args.first().ok_or_else(|| {
+        ContextError::InvalidArgument("repo sync-worktrees requires REPO_PATH_OR_ID".to_string())
+    })?;
+    let repo = resolve_repository(home, repo_arg)?;
+    let status = worktree_status(home, &repo)?;
+    let mut added = 0usize;
+    for worktree in status.worktrees {
+        if worktree.registered_repo_id.is_some() || worktree.prunable {
+            continue;
+        }
+        let record = add_repository(home, &worktree.path)?;
+        println!("registered {}", record.repo_id);
+        println!("path {}", record.canonical_path.display());
+        added += 1;
+    }
+    println!("worktrees_added {}", added);
+    if added > 0 {
+        println!("note: sync registers worktrees only; run `repo-context index <repo_id>` when you want to build context.");
     }
     Ok(())
 }

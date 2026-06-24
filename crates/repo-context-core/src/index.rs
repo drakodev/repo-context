@@ -540,7 +540,7 @@ fn existing_file_hash(
 
 fn insert_chunk(connection: &Connection, chunk: &ChunkRecord) -> Result<()> {
     connection.execute(
-        "INSERT INTO chunks (
+        "INSERT OR REPLACE INTO chunks (
             chunk_id, file_id, repo_id, path, chunk_kind, line_start, line_end, content_sha256
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
@@ -553,6 +553,10 @@ fn insert_chunk(connection: &Connection, chunk: &ChunkRecord) -> Result<()> {
             chunk.line_end,
             chunk.content_sha256
         ],
+    )?;
+    connection.execute(
+        "DELETE FROM chunk_text_fts WHERE chunk_id = ?1",
+        params![chunk.chunk_id],
     )?;
     connection.execute(
         "INSERT INTO chunk_text_fts (chunk_id, repo_id, path, content)

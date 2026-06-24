@@ -1,0 +1,3124 @@
+{
+  "version": "2.1.0",
+  "purpose": "Classify user terms into umbrella industry filters versus speciality filters, while also providing execution-time industry floors for speciality umbrellas to avoid sparse-speciality zero-result behavior.",
+  "sourceCollection": {
+    "collection": "industries",
+    "count": 450,
+    "activeResultCount": 450
+  },
+  "decisionOrder": [
+    "First classify visible filters: exact industry values and industry umbrellas map to industry; technology/software/product/solution verticals map to speciality.",
+    "Keep speciality umbrellas such as FinTech, HealthTech, SaaS, UC, AI, Cybersecurity, MarTech, AdTech, EdTech, HRTech, PropTech, LegalTech, DevOps, Data Infrastructure, and ClimateTech out of classifier-produced industry filters.",
+    "At execution time only, add executionIndustryFloor for speciality umbrella queries to recover recall from the controlled industry vocabulary.",
+    "Use hard_or floors for sector-anchored verticals with clean industry floors, such as FinTech -> Finance and HealthTech -> Healthcare.",
+    "Use boost or soft OR floors for horizontal technology verticals whose industry floor is broad, such as SaaS, AI, DevOps, Data Infrastructure, Cybersecurity, and HRTech.",
+    "Keep curated speciality keyword lists verbatim."
+  ],
+  "fieldDefinitions": {
+    "industry": {
+      "meaning": "Umbrella sector or exact industry selected from the industries collection.",
+      "source": "industries.results[].group and industries.results[].industry",
+      "examples": [
+        "Finance",
+        "Banking",
+        "Healthcare",
+        "Hospitals",
+        "Information Technology",
+        "Software Development",
+        "Retail",
+        "Manufacturing"
+      ]
+    },
+    "speciality": {
+      "meaning": "Curated technology vertical, software category, solution type, product capability, or go-to-market niche that is not the broad industry itself.",
+      "source": "manual curated speciality umbrella mappings",
+      "examples": [
+        "FinTech",
+        "HealthTech",
+        "SaaS",
+        "UCaaS",
+        "AI",
+        "Cybersecurity",
+        "MarTech",
+        "EdTech",
+        "PropTech",
+        "DevOps"
+      ]
+    }
+  },
+  "industryAliases": [
+    {
+      "userTerm": "BFSI",
+      "field": "industry",
+      "reason": "BFSI is an umbrella industry phrase, not a speciality.",
+      "mapToIndustries": [
+        "Banking",
+        "Financial Services",
+        "Insurance"
+      ]
+    },
+    {
+      "userTerm": "Information Technology",
+      "field": "industry",
+      "reason": "Information Technology exists as an industry umbrella in the source collection.",
+      "mapToUmbrellas": [
+        "Information Technology",
+        "Information technology"
+      ]
+    },
+    {
+      "userTerm": "Healthcare",
+      "field": "industry",
+      "reason": "Healthcare is an industry umbrella; HealthTech is speciality.",
+      "mapToUmbrellas": [
+        "Healthcare"
+      ]
+    },
+    {
+      "userTerm": "Finance",
+      "field": "industry",
+      "reason": "Finance is an industry umbrella; FinTech is speciality.",
+      "mapToUmbrellas": [
+        "Finance"
+      ]
+    },
+    {
+      "userTerm": "Education",
+      "field": "industry",
+      "reason": "Education is an industry umbrella; EdTech is speciality.",
+      "mapToUmbrellas": [
+        "Education"
+      ]
+    },
+    {
+      "userTerm": "Retail",
+      "field": "industry",
+      "reason": "Retail is an industry umbrella; Ecommerce Tech or Retail Tech is speciality.",
+      "mapToUmbrellas": [
+        "Retail"
+      ]
+    },
+    {
+      "userTerm": "Real Estate",
+      "field": "industry",
+      "reason": "Real Estate is an industry umbrella; PropTech is speciality.",
+      "mapToUmbrellas": [
+        "Real estate"
+      ]
+    },
+    {
+      "userTerm": "Legal",
+      "field": "industry",
+      "reason": "Legal is an industry umbrella; LegalTech is speciality.",
+      "mapToUmbrellas": [
+        "Legal",
+        "Law"
+      ]
+    },
+    {
+      "userTerm": "Logistics",
+      "field": "industry",
+      "reason": "Logistics is an industry umbrella; Supply Chain Tech is speciality.",
+      "mapToUmbrellas": [
+        "Logistics and transport"
+      ]
+    },
+    {
+      "userTerm": "Telecom",
+      "field": "industry",
+      "reason": "Telecom is an industry umbrella; UC/UCaaS is speciality.",
+      "mapToUmbrellas": [
+        "Telecom"
+      ]
+    }
+  ],
+  "specialityUmbrellas": [
+    {
+      "umbrella": "FinTech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "FinTech",
+        "Financial Technology",
+        "Payments Tech",
+        "Digital Payments",
+        "Banking Tech",
+        "Lending Tech",
+        "InsurTech",
+        "RegTech"
+      ],
+      "keywords": [
+        "FinTech",
+        "mobile payment solution",
+        "digital wallet solution",
+        "online payment solution",
+        "Cross border payments solution",
+        "Debit card solution",
+        "credit card solution",
+        "Ecommerce Payment Processing",
+        "e-Wallet Solution",
+        "Payment Gateway Solution",
+        "Payment solutions",
+        "Tokenization software",
+        "Loyalty solution",
+        "POS infrastructure software",
+        "Anti-Fraud Solution",
+        "Credit Scoring Solution",
+        "Credit Reporting Solution",
+        "BNPL solution",
+        "Open banking software",
+        "Core banking software",
+        "Digital banking platform",
+        "Wealth management software",
+        "Personal finance management software",
+        "RegTech software",
+        "KYC software",
+        "AML software",
+        "Loan origination software",
+        "Loan servicing software",
+        "InsurTech software",
+        "Embedded finance platform"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Finance"
+        ],
+        "industries": [
+          "Accounting",
+          "Banking",
+          "Capital Markets",
+          "Collection Agencies",
+          "Credit Intermediation",
+          "Financial Services",
+          "Fundraising",
+          "Funds and Trusts",
+          "Insurance",
+          "Insurance Agencies and Brokerages",
+          "Insurance and Employee Benefit Funds",
+          "Insurance Carriers",
+          "International Trade and Development",
+          "Investment Advice",
+          "Investment Banking",
+          "Investment Management",
+          "Loan Brokers",
+          "Pension Funds",
+          "Philanthropic Fundraising Services",
+          "Specialty Trade Contractors",
+          "Venture Capital and Private Equity Principals"
+        ]
+      }
+    },
+    {
+      "umbrella": "HealthTech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "HealthTech",
+        "Healthcare Technology",
+        "Digital Health",
+        "MedTech",
+        "Healthcare Software"
+      ],
+      "keywords": [
+        "Healthtech",
+        "Healthcare Technology",
+        "Telemedicine software",
+        "Electronic Health Record (EHR) Software",
+        "Hospital management software",
+        "Medical billing software",
+        "Clinical Software",
+        "Drug Discovery Software",
+        "Patient engagement software",
+        "Remote patient monitoring software",
+        "Practice management software",
+        "Revenue cycle management software",
+        "Healthcare analytics software",
+        "Laboratory information management software",
+        "Medical imaging software",
+        "Pharmacy management software",
+        "Care coordination software",
+        "Digital therapeutics software",
+        "Clinical trial management software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Healthcare"
+        ],
+        "industries": [
+          "Alternative Medicine",
+          "Ambulance Services",
+          "Chiropractors",
+          "Correctional Institutions",
+          "Dentists",
+          "Family Planning Centers",
+          "Health, Wellness & Fitness",
+          "Home Health Care Services",
+          "Hospitals",
+          "Hospitals and Health Care",
+          "Medical and Diagnostic Laboratories",
+          "Medical Equipment Manufacturing",
+          "Medical Practices",
+          "Mental Health Care",
+          "Nursing Homes and Residential Care Facilities",
+          "Optometrists",
+          "Outpatient Care Centers",
+          "Physical, Occupational and Speech Therapists",
+          "Physicians",
+          "Public Health",
+          "Services for the Elderly and Disabled",
+          "Veterinary",
+          "Veterinary Services",
+          "Wellness and Fitness Services"
+        ]
+      }
+    },
+    {
+      "umbrella": "SaaS",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "SaaS",
+        "Software as a Service",
+        "Cloud Software",
+        "B2B SaaS",
+        "Enterprise SaaS"
+      ],
+      "keywords": [
+        "SaaS",
+        "B2B SaaS",
+        "Enterprise SaaS",
+        "Cloud software",
+        "Subscription software",
+        "CRM software",
+        "Marketing automation software",
+        "Sales engagement software",
+        "Customer support software",
+        "Help desk software",
+        "Project management software",
+        "HR software",
+        "Payroll software",
+        "Accounting software",
+        "ERP software",
+        "Workflow automation software",
+        "Business intelligence software",
+        "Data analytics software",
+        "Collaboration software",
+        "Productivity software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal",
+        "floorSourceUmbrellas": [
+          "Information Technology",
+          "Information technology"
+        ],
+        "industries": [
+          "Software Development",
+          "IT Services and IT Consulting",
+          "Technology, Information and Internet",
+          "Technology, Information and Media",
+          "IT System Custom Software Development",
+          "Internet Marketplace Platforms",
+          "Data Infrastructure and Analytics"
+        ]
+      }
+    },
+    {
+      "umbrella": "Unified Communications",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "Unified Communications",
+        "UC",
+        "UCaaS",
+        "Unified Communication",
+        "Business Communications"
+      ],
+      "keywords": [
+        "Voice",
+        "Video",
+        "Personal messaging",
+        "Team messaging",
+        "Voicemail",
+        "Content sharing",
+        "UCaaS",
+        "Contact center software",
+        "Cloud telephony",
+        "VoIP software",
+        "Business phone system",
+        "Video conferencing software",
+        "Web conferencing software",
+        "Team collaboration software",
+        "SIP trunking",
+        "Call recording software",
+        "Call analytics software",
+        "Omnichannel communication software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Telecom"
+        ],
+        "industries": [
+          "Cable and Satellite Programming",
+          "Radio and Television Broadcasting",
+          "Satellite Telecommunications",
+          "Telecommunications",
+          "Telecommunications Carriers",
+          "Wireless Services"
+        ]
+      }
+    },
+    {
+      "umbrella": "Cybersecurity",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "Cybersecurity",
+        "Cyber Security",
+        "InfoSec",
+        "Security Software"
+      ],
+      "keywords": [
+        "Cybersecurity",
+        "Endpoint security software",
+        "Network security software",
+        "Cloud security software",
+        "Application security software",
+        "Identity and access management software",
+        "Single sign-on software",
+        "Multi-factor authentication software",
+        "Zero trust security software",
+        "SIEM software",
+        "SOAR software",
+        "Threat intelligence software",
+        "Vulnerability management software",
+        "Penetration testing software",
+        "Data loss prevention software",
+        "Email security software",
+        "Security awareness training software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal",
+        "floorSourceUmbrellas": [
+          "Information Technology",
+          "Security and investigations"
+        ],
+        "industries": [
+          "Computer and Network Security",
+          "Data Security Software Products",
+          "IT Services and IT Consulting",
+          "Software Development",
+          "Technology, Information and Internet",
+          "Security Systems Services"
+        ]
+      }
+    },
+    {
+      "umbrella": "AI",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "AI",
+        "Artificial Intelligence",
+        "GenAI",
+        "Generative AI",
+        "Machine Learning",
+        "ML"
+      ],
+      "keywords": [
+        "Artificial Intelligence",
+        "Generative AI",
+        "Machine Learning",
+        "Natural Language Processing",
+        "Computer Vision",
+        "Predictive analytics software",
+        "AI platform",
+        "MLOps software",
+        "Model monitoring software",
+        "AI assistant software",
+        "Conversational AI software",
+        "Chatbot software",
+        "Voice AI software",
+        "Document AI software",
+        "Recommendation engine software",
+        "Decision intelligence software",
+        "Data labeling software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal",
+        "floorSourceUmbrellas": [
+          "Information Technology",
+          "Information technology"
+        ],
+        "industries": [
+          "Software Development",
+          "IT Services and IT Consulting",
+          "Technology, Information and Internet",
+          "Business Intelligence Platforms",
+          "Robotics Engineering",
+          "Data Security Software Products",
+          "Data Infrastructure and Analytics"
+        ]
+      }
+    },
+    {
+      "umbrella": "MarTech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "MarTech",
+        "Marketing Technology",
+        "Marketing Software"
+      ],
+      "keywords": [
+        "MarTech",
+        "Marketing automation software",
+        "Email marketing software",
+        "Customer data platform",
+        "Demand generation software",
+        "Account based marketing software",
+        "Campaign management software",
+        "Social media management software",
+        "SEO software",
+        "Content marketing software",
+        "Digital asset management software",
+        "Web analytics software",
+        "Conversion rate optimization software",
+        "Personalization software",
+        "Loyalty marketing software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Marketing",
+          "Services"
+        ],
+        "industries": [
+          "Market Research",
+          "Marketing Services",
+          "Advertising Services"
+        ]
+      }
+    },
+    {
+      "umbrella": "AdTech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "AdTech",
+        "Advertising Technology",
+        "Programmatic Advertising"
+      ],
+      "keywords": [
+        "AdTech",
+        "Programmatic advertising software",
+        "Demand side platform",
+        "Supply side platform",
+        "Ad exchange software",
+        "Ad server software",
+        "Media buying software",
+        "Attribution software",
+        "Audience data platform",
+        "Retargeting software",
+        "Mobile advertising software",
+        "Connected TV advertising software",
+        "Brand safety software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Marketing",
+          "Services"
+        ],
+        "industries": [
+          "Market Research",
+          "Marketing Services",
+          "Advertising Services"
+        ]
+      }
+    },
+    {
+      "umbrella": "EdTech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "EdTech",
+        "Education Technology",
+        "Learning Technology"
+      ],
+      "keywords": [
+        "EdTech",
+        "Education Technology",
+        "Learning management system",
+        "Student information system",
+        "Virtual classroom software",
+        "Online learning platform",
+        "Course authoring software",
+        "Assessment software",
+        "Proctoring software",
+        "Tutoring software",
+        "Corporate learning software",
+        "Education analytics software",
+        "Admissions software",
+        "School management software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Education"
+        ],
+        "industries": [
+          "Cosmetology and Barber Schools",
+          "E-learning",
+          "E-Learning Providers",
+          "Education",
+          "Education Administration Programs",
+          "Education Management",
+          "Fine Arts Schools",
+          "Flight Training",
+          "Higher Education",
+          "Language Schools",
+          "Primary and Secondary Education",
+          "Professional Organizations",
+          "Professional Services",
+          "Professional Training and Coaching",
+          "Savings Institutions",
+          "Secretarial Schools",
+          "Technical and Vocational Training"
+        ]
+      }
+    },
+    {
+      "umbrella": "HRTech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "HRTech",
+        "HR Technology",
+        "Human Resources Software",
+        "People Tech"
+      ],
+      "keywords": [
+        "HRTech",
+        "Human resources software",
+        "Applicant tracking system",
+        "Recruiting software",
+        "Talent management software",
+        "Performance management software",
+        "Employee engagement software",
+        "Learning experience platform",
+        "Payroll software",
+        "Benefits administration software",
+        "Workforce management software",
+        "Time tracking software",
+        "Onboarding software",
+        "Compensation management software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal_with_hr_signal",
+        "floorSourceUmbrellas": [
+          "Human resources",
+          "Information Technology"
+        ],
+        "industries": [
+          "Human Resources Services",
+          "Staffing and Recruiting",
+          "Software Development",
+          "IT Services and IT Consulting",
+          "Technology, Information and Internet"
+        ]
+      }
+    },
+    {
+      "umbrella": "PropTech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "PropTech",
+        "Property Technology",
+        "Real Estate Technology"
+      ],
+      "keywords": [
+        "PropTech",
+        "Property management software",
+        "Real estate CRM software",
+        "Tenant management software",
+        "Lease management software",
+        "Facility management software",
+        "Construction management software",
+        "Building management software",
+        "Smart building software",
+        "Real estate analytics software",
+        "Mortgage technology software",
+        "Home valuation software",
+        "Virtual tour software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Real estate"
+        ],
+        "industries": [
+          "Accessible Architecture and Design",
+          "Architecture and Planning",
+          "Building Equipment Contractors",
+          "Building Finishing Contractors",
+          "Building Materials",
+          "Building Structure and Exterior Contractors",
+          "Civil Engineering",
+          "Commercial and Service Industry Machinery Manufacturing",
+          "Community Development and Urban Planning",
+          "Construction",
+          "Highway, Street, and Bridge Construction",
+          "Housing and Community Development",
+          "Interior Design",
+          "Leasing Non-residential Real Estate",
+          "Leasing Residential Real Estate",
+          "Nonresidential Building Construction",
+          "Real Estate",
+          "Real Estate Agents and Brokers",
+          "Real Estate and Equipment Rental Services",
+          "Residential Building Construction",
+          "Subdivision of Land",
+          "Trusts and Estates",
+          "Utility System Construction",
+          "Wholesale Building Materials"
+        ]
+      }
+    },
+    {
+      "umbrella": "LegalTech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "LegalTech",
+        "Legal Technology",
+        "Legal Software"
+      ],
+      "keywords": [
+        "LegalTech",
+        "Contract management software",
+        "Legal practice management software",
+        "E-discovery software",
+        "Matter management software",
+        "Legal research software",
+        "Document automation software",
+        "Compliance management software",
+        "Intellectual property management software",
+        "Legal billing software",
+        "CLM software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Legal",
+          "Law"
+        ],
+        "industries": [
+          "Alternative Dispute Resolution",
+          "Legal Services",
+          "Legislative Offices",
+          "Courts of Law",
+          "Law Enforcement",
+          "Law Practice"
+        ]
+      }
+    },
+    {
+      "umbrella": "Supply Chain Tech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "Supply Chain Tech",
+        "Logistics Tech",
+        "LogTech",
+        "SCM Software"
+      ],
+      "keywords": [
+        "Supply chain software",
+        "Logistics software",
+        "Transportation management software",
+        "Warehouse management software",
+        "Inventory management software",
+        "Order management software",
+        "Procurement software",
+        "Supplier management software",
+        "Demand planning software",
+        "Fleet management software",
+        "Route optimization software",
+        "Freight management software",
+        "Last mile delivery software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Logistics and transport"
+        ],
+        "industries": [
+          "Fisheries",
+          "Ground Passenger Transportation",
+          "Interurban and Rural Bus Services",
+          "Maritime Transportation",
+          "Pipeline Transportation",
+          "Rail Transportation",
+          "School and Employee Bus Services",
+          "Shuttles and Special Needs Transportation Services",
+          "Sightseeing Transportation",
+          "Taxi and Limousine Services",
+          "Transportation Equipment Manufacturing",
+          "Transportation Programs",
+          "Transportation, Logistics, Supply Chain and Storage",
+          "Truck Transportation",
+          "Urban Transit Services",
+          "Wholesale Import and Export"
+        ]
+      }
+    },
+    {
+      "umbrella": "Ecommerce Tech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "Ecommerce Tech",
+        "eCommerce",
+        "Commerce Tech",
+        "Retail Tech"
+      ],
+      "keywords": [
+        "Ecommerce software",
+        "Commerce platform",
+        "Online marketplace software",
+        "Shopping cart software",
+        "Product information management software",
+        "Order management software",
+        "Inventory management software",
+        "Subscription commerce software",
+        "Headless commerce software",
+        "Retail analytics software",
+        "Point of sale software",
+        "Customer loyalty software",
+        "Returns management software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Retail"
+        ],
+        "industries": [
+          "Apparel Manufacturing",
+          "Building Construction",
+          "Consumer Goods Rental",
+          "Fashion Accessories Manufacturing",
+          "Luxury Goods & Jewelry",
+          "Online and Mail Order Retail",
+          "Retail",
+          "Retail Apparel and Fashion",
+          "Retail Appliances, Electrical, and Electronic Equipment",
+          "Retail Art Dealers",
+          "Retail Art Supplies",
+          "Retail Building Materials and Garden Equipment",
+          "Retail Florists",
+          "Retail Furniture and Home Furnishings",
+          "Retail Gasoline",
+          "Retail Groceries",
+          "Retail Health and Personal Care Products",
+          "Retail Luxury Goods and Jewelry",
+          "Retail Motor Vehicles",
+          "Retail Musical Instruments",
+          "Retail Office Equipment",
+          "Retail Office Supplies and Gifts",
+          "Retail Pharmacies",
+          "Retail Recyclable Materials & Used Merchandise",
+          "Smart Meter Manufacturing",
+          "Warehousing and Storage",
+          "Wholesale",
+          "Wholesale Apparel and Sewing Supplies",
+          "Wholesale Appliances, Electrical, and Electronics",
+          "Wholesale Chemical and Allied Products",
+          "Wholesale Computer Equipment",
+          "Wholesale Drugs and Sundries",
+          "Wholesale Footwear",
+          "Wholesale Furniture and Home Furnishings",
+          "Wholesale Hardware, Plumbing, Heating Equipment",
+          "Wholesale Luxury Goods and Jewelry",
+          "Wholesale Machinery",
+          "Wholesale Motor Vehicles and Parts",
+          "Wholesale Paper Products",
+          "Wholesale Photography Equipment and Supplies",
+          "Wholesale Raw Farm Products",
+          "Wholesale Recyclable Materials"
+        ]
+      }
+    },
+    {
+      "umbrella": "DevOps",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "DevOps",
+        "Developer Tools",
+        "DevTools",
+        "Platform Engineering"
+      ],
+      "keywords": [
+        "DevOps software",
+        "CI/CD software",
+        "Infrastructure as code software",
+        "Cloud cost management software",
+        "Observability software",
+        "Application performance monitoring software",
+        "Log management software",
+        "Incident management software",
+        "Feature flag software",
+        "API management software",
+        "Developer portal software",
+        "Container orchestration software",
+        "Kubernetes management software",
+        "Platform engineering software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal",
+        "floorSourceUmbrellas": [
+          "Information Technology"
+        ],
+        "industries": [
+          "Software Development",
+          "IT Services and IT Consulting",
+          "IT System Custom Software Development",
+          "IT System Data Services",
+          "IT System Design Services",
+          "IT System Operations and Maintenance",
+          "IT System Testing and Evaluation",
+          "Technology, Information and Internet"
+        ]
+      }
+    },
+    {
+      "umbrella": "Data Infrastructure",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "Data Infrastructure",
+        "Data Platform",
+        "Data Engineering",
+        "Modern Data Stack"
+      ],
+      "keywords": [
+        "Data infrastructure software",
+        "Data warehouse software",
+        "Data lake software",
+        "Data pipeline software",
+        "ETL software",
+        "ELT software",
+        "Reverse ETL software",
+        "Data catalog software",
+        "Data governance software",
+        "Master data management software",
+        "Data quality software",
+        "Data observability software",
+        "Streaming data platform",
+        "Customer data infrastructure"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal",
+        "floorSourceUmbrellas": [
+          "Information Technology",
+          "Information technology"
+        ],
+        "industries": [
+          "Business Intelligence Platforms",
+          "IT System Data Services",
+          "Software Development",
+          "IT Services and IT Consulting",
+          "Technology, Information and Internet",
+          "Data Infrastructure and Analytics"
+        ]
+      }
+    },
+    {
+      "umbrella": "ClimateTech",
+      "field": "speciality",
+      "doNotMapToIndustry": true,
+      "aliases": [
+        "ClimateTech",
+        "Climate Technology",
+        "CleanTech",
+        "Sustainability Software"
+      ],
+      "keywords": [
+        "ClimateTech",
+        "CleanTech",
+        "Carbon accounting software",
+        "ESG reporting software",
+        "Sustainability management software",
+        "Energy management software",
+        "Renewable energy software",
+        "Grid management software",
+        "EV charging software",
+        "Fleet electrification software",
+        "Waste management software",
+        "Water management software",
+        "Environmental compliance software"
+      ],
+      "classifierBehavior": "Emit this umbrella and its keywords in speciality only. Do not emit its industry floor as a visible industry classification.",
+      "executionIndustryFloor": {
+        "mode": "boost_or_soft_or",
+        "quality": "partial_sector",
+        "floorSourceUmbrellas": [
+          "Oil and energy",
+          "Services",
+          "Manufacturing",
+          "Information Technology"
+        ],
+        "industries": [
+          "Biomass Electric Power Generation",
+          "Electric Power Generation",
+          "Electric Power Transmission, Control, and Distribution",
+          "Geothermal Electric Power Generation",
+          "Hydroelectric Power Generation",
+          "Renewable Energy Power Generation",
+          "Renewable Energy Semiconductor Manufacturing",
+          "Services for Renewable Energy",
+          "Solar Electric Power Generation",
+          "Wind Electric Power Generation",
+          "Environmental Quality Programs",
+          "Environmental Services",
+          "Climate Technology Product Manufacturing",
+          "Renewable Energy Equipment Manufacturing",
+          "Climate Data and Analytics"
+        ]
+      }
+    }
+  ],
+  "industryUmbrellas": [
+    {
+      "umbrella": "Art",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Art",
+        "Design",
+        "Museums",
+        "Photography",
+        "Regenerative Design"
+      ],
+      "industries": [
+        "Design",
+        "Museums",
+        "Photography",
+        "Regenerative Design"
+      ]
+    },
+    {
+      "umbrella": "Chemicals",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Chemicals",
+        "Agricultural Chemical Manufacturing",
+        "Chemical Manufacturing",
+        "Chemical Raw Materials Manufacturing"
+      ],
+      "industries": [
+        "Agricultural Chemical Manufacturing",
+        "Chemical Manufacturing",
+        "Chemical Raw Materials Manufacturing"
+      ]
+    },
+    {
+      "umbrella": "Defense",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Defense",
+        "Airlines and Aviation",
+        "Armed Forces",
+        "Aviation & Aerospace",
+        "Aviation and Aerospace Component Manufacturing",
+        "Defense & Space",
+        "Defense and Space Manufacturing",
+        "Military and International Affairs",
+        "Space Research and Technology"
+      ],
+      "industries": [
+        "Airlines and Aviation",
+        "Armed Forces",
+        "Aviation & Aerospace",
+        "Aviation and Aerospace Component Manufacturing",
+        "Defense & Space",
+        "Defense and Space Manufacturing",
+        "Military and International Affairs",
+        "Space Research and Technology"
+      ]
+    },
+    {
+      "umbrella": "Education",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Education",
+        "Cosmetology and Barber Schools",
+        "E-Learning Providers",
+        "E-learning",
+        "Education Administration Programs",
+        "Education Management",
+        "Fine Arts Schools",
+        "Flight Training",
+        "Higher Education",
+        "Language Schools",
+        "Primary and Secondary Education",
+        "Professional Organizations",
+        "Professional Services",
+        "Professional Training and Coaching",
+        "Savings Institutions",
+        "Secretarial Schools",
+        "Technical and Vocational Training"
+      ],
+      "industries": [
+        "Cosmetology and Barber Schools",
+        "E-learning",
+        "E-Learning Providers",
+        "Education",
+        "Education Administration Programs",
+        "Education Management",
+        "Fine Arts Schools",
+        "Flight Training",
+        "Higher Education",
+        "Language Schools",
+        "Primary and Secondary Education",
+        "Professional Organizations",
+        "Professional Services",
+        "Professional Training and Coaching",
+        "Savings Institutions",
+        "Secretarial Schools",
+        "Technical and Vocational Training"
+      ]
+    },
+    {
+      "umbrella": "Entertainment",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Entertainment",
+        "Circuses and Magic Shows",
+        "Entertainment Providers",
+        "Movies and Sound Recording",
+        "Movies, Videos, and Sound",
+        "Musicians",
+        "Online Audio and Video Media",
+        "Sheet Music Publishing",
+        "Sound Recording",
+        "Theater Companies"
+      ],
+      "industries": [
+        "Circuses and Magic Shows",
+        "Entertainment Providers",
+        "Movies and Sound Recording",
+        "Movies, Videos, and Sound",
+        "Musicians",
+        "Online Audio and Video Media",
+        "Sheet Music Publishing",
+        "Sound Recording",
+        "Theater Companies"
+      ]
+    },
+    {
+      "umbrella": "Farming",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Farming",
+        "Farming, Ranching, Forestry",
+        "Forestry and Logging",
+        "Horticulture",
+        "Ranching",
+        "Ranching and Fisheries"
+      ],
+      "industries": [
+        "Farming",
+        "Farming, Ranching, Forestry",
+        "Forestry and Logging",
+        "Horticulture",
+        "Ranching",
+        "Ranching and Fisheries"
+      ]
+    },
+    {
+      "umbrella": "Finance",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Finance",
+        "Accounting",
+        "Banking",
+        "Capital Markets",
+        "Collection Agencies",
+        "Credit Intermediation",
+        "Financial Services",
+        "Fundraising",
+        "Funds and Trusts",
+        "Insurance",
+        "Insurance Agencies and Brokerages",
+        "Insurance Carriers",
+        "Insurance and Employee Benefit Funds",
+        "International Trade and Development",
+        "Investment Advice",
+        "Investment Banking",
+        "Investment Management",
+        "Loan Brokers",
+        "Pension Funds",
+        "Philanthropic Fundraising Services",
+        "Specialty Trade Contractors",
+        "Venture Capital and Private Equity Principals"
+      ],
+      "industries": [
+        "Accounting",
+        "Banking",
+        "Capital Markets",
+        "Collection Agencies",
+        "Credit Intermediation",
+        "Financial Services",
+        "Fundraising",
+        "Funds and Trusts",
+        "Insurance",
+        "Insurance Agencies and Brokerages",
+        "Insurance and Employee Benefit Funds",
+        "Insurance Carriers",
+        "International Trade and Development",
+        "Investment Advice",
+        "Investment Banking",
+        "Investment Management",
+        "Loan Brokers",
+        "Pension Funds",
+        "Philanthropic Fundraising Services",
+        "Specialty Trade Contractors",
+        "Venture Capital and Private Equity Principals"
+      ]
+    },
+    {
+      "umbrella": "Food and Beverages",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Food and Beverages",
+        "Animal Feed Manufacturing",
+        "Baked Goods Manufacturing",
+        "Beverage Manufacturing",
+        "Breweries",
+        "Dairy",
+        "Dairy Product Manufacturing",
+        "Distilleries",
+        "Food and Beverage Manufacturing",
+        "Food and Beverage Retail",
+        "Food and Beverage Services",
+        "Fruit and Vegetable Preserves Manufacturing",
+        "Meat Products Manufacturing",
+        "Seafood Product Manufacturing",
+        "Sugar and Confectionery Product Manufacturing",
+        "Wholesale Alcoholic Beverages",
+        "Wholesale Food and Beverage",
+        "Wineries"
+      ],
+      "industries": [
+        "Animal Feed Manufacturing",
+        "Baked Goods Manufacturing",
+        "Beverage Manufacturing",
+        "Breweries",
+        "Dairy",
+        "Dairy Product Manufacturing",
+        "Distilleries",
+        "Food and Beverage Manufacturing",
+        "Food and Beverage Retail",
+        "Food and Beverage Services",
+        "Fruit and Vegetable Preserves Manufacturing",
+        "Meat Products Manufacturing",
+        "Seafood Product Manufacturing",
+        "Sugar and Confectionery Product Manufacturing",
+        "Wholesale Alcoholic Beverages",
+        "Wholesale Food and Beverage",
+        "Wineries"
+      ]
+    },
+    {
+      "umbrella": "Government",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Government",
+        "Administration of Justice",
+        "Air, Water, and Waste Program Management",
+        "Civic and Social Organizations",
+        "Claims Adjusting, Actuarial Services",
+        "Conservation Programs",
+        "Economic Programs",
+        "Fire Protection",
+        "Government Administration",
+        "Government Relations",
+        "Government Relations Services",
+        "Housing Programs",
+        "International Affairs",
+        "Political Organizations",
+        "Postal Services",
+        "Public Assistance Programs",
+        "Steam and Air-Conditioning Supply",
+        "Waste Collection",
+        "Water Supply and Irrigation Systems"
+      ],
+      "industries": [
+        "Administration of Justice",
+        "Air, Water, and Waste Program Management",
+        "Civic and Social Organizations",
+        "Claims Adjusting, Actuarial Services",
+        "Conservation Programs",
+        "Economic Programs",
+        "Fire Protection",
+        "Government Administration",
+        "Government Relations",
+        "Government Relations Services",
+        "Housing Programs",
+        "International Affairs",
+        "Political Organizations",
+        "Postal Services",
+        "Public Assistance Programs",
+        "Steam and Air-Conditioning Supply",
+        "Waste Collection",
+        "Water Supply and Irrigation Systems"
+      ]
+    },
+    {
+      "umbrella": "Healthcare",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Healthcare",
+        "Alternative Medicine",
+        "Ambulance Services",
+        "Chiropractors",
+        "Correctional Institutions",
+        "Dentists",
+        "Family Planning Centers",
+        "Health, Wellness & Fitness",
+        "Home Health Care Services",
+        "Hospitals",
+        "Hospitals and Health Care",
+        "Medical Equipment Manufacturing",
+        "Medical Practices",
+        "Medical and Diagnostic Laboratories",
+        "Mental Health Care",
+        "Nursing Homes and Residential Care Facilities",
+        "Optometrists",
+        "Outpatient Care Centers",
+        "Physical, Occupational and Speech Therapists",
+        "Physicians",
+        "Public Health",
+        "Services for the Elderly and Disabled",
+        "Veterinary",
+        "Veterinary Services",
+        "Wellness and Fitness Services"
+      ],
+      "industries": [
+        "Alternative Medicine",
+        "Ambulance Services",
+        "Chiropractors",
+        "Correctional Institutions",
+        "Dentists",
+        "Family Planning Centers",
+        "Health, Wellness & Fitness",
+        "Home Health Care Services",
+        "Hospitals",
+        "Hospitals and Health Care",
+        "Medical and Diagnostic Laboratories",
+        "Medical Equipment Manufacturing",
+        "Medical Practices",
+        "Mental Health Care",
+        "Nursing Homes and Residential Care Facilities",
+        "Optometrists",
+        "Outpatient Care Centers",
+        "Physical, Occupational and Speech Therapists",
+        "Physicians",
+        "Public Health",
+        "Services for the Elderly and Disabled",
+        "Veterinary",
+        "Veterinary Services",
+        "Wellness and Fitness Services"
+      ]
+    },
+    {
+      "umbrella": "Hospitality",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Hospitality",
+        "Accommodation Services",
+        "Accommodation and Food Services",
+        "Bars, Taverns, and Nightclubs",
+        "Bed-and-Breakfasts, Hostels, Homestays",
+        "Caterers",
+        "Hotels and Motels",
+        "Pharmaceutical Manufacturing",
+        "Public Safety"
+      ],
+      "industries": [
+        "Accommodation and Food Services",
+        "Accommodation Services",
+        "Bars, Taverns, and Nightclubs",
+        "Bed-and-Breakfasts, Hostels, Homestays",
+        "Caterers",
+        "Hospitality",
+        "Hotels and Motels",
+        "Pharmaceutical Manufacturing",
+        "Public Safety"
+      ]
+    },
+    {
+      "umbrella": "Human resources",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Human resources",
+        "Human Resources Services",
+        "Staffing and Recruiting"
+      ],
+      "industries": [
+        "Human Resources Services",
+        "Staffing and Recruiting"
+      ]
+    },
+    {
+      "umbrella": "Information technology",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Information technology",
+        "Data Infrastructure and Analytics"
+      ],
+      "industries": [
+        "Data Infrastructure and Analytics"
+      ]
+    },
+    {
+      "umbrella": "Information Technology",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Information Technology",
+        "Animation and Post-production",
+        "Business Intelligence Platforms",
+        "Climate Data and Analytics",
+        "Computer Games",
+        "Computer Hardware Manufacturing",
+        "Computer Networking Products",
+        "Computer and Network Security",
+        "Computers and Electronics Manufacturing",
+        "Data Security Software Products",
+        "Desktop Computing Software Products",
+        "Digital Accessibility Services",
+        "Embedded Software Products",
+        "Graphic Design",
+        "IT Services and IT Consulting",
+        "IT System Custom Software Development",
+        "IT System Data Services",
+        "IT System Design Services",
+        "IT System Installation and Disposal",
+        "IT System Operations and Maintenance",
+        "IT System Testing and Evaluation",
+        "IT System Training and Support",
+        "Internet Marketplace Platforms",
+        "Mobile Computing Software Products",
+        "Outsourcing and Offshoring Consulting",
+        "Robotics Engineering",
+        "Software Development",
+        "Technology, Information and Internet",
+        "Technology, Information and Media",
+        "Telephone Call Centers",
+        "Translation and Localization"
+      ],
+      "industries": [
+        "Animation and Post-production",
+        "Business Intelligence Platforms",
+        "Climate Data and Analytics",
+        "Computer and Network Security",
+        "Computer Games",
+        "Computer Hardware Manufacturing",
+        "Computer Networking Products",
+        "Computers and Electronics Manufacturing",
+        "Data Security Software Products",
+        "Desktop Computing Software Products",
+        "Digital Accessibility Services",
+        "Embedded Software Products",
+        "Graphic Design",
+        "Internet Marketplace Platforms",
+        "IT Services and IT Consulting",
+        "IT System Custom Software Development",
+        "IT System Data Services",
+        "IT System Design Services",
+        "IT System Installation and Disposal",
+        "IT System Operations and Maintenance",
+        "IT System Testing and Evaluation",
+        "IT System Training and Support",
+        "Mobile Computing Software Products",
+        "Outsourcing and Offshoring Consulting",
+        "Robotics Engineering",
+        "Software Development",
+        "Technology, Information and Internet",
+        "Technology, Information and Media",
+        "Telephone Call Centers",
+        "Translation and Localization"
+      ]
+    },
+    {
+      "umbrella": "Law",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Law",
+        "Courts of Law",
+        "Law Enforcement",
+        "Law Practice"
+      ],
+      "industries": [
+        "Courts of Law",
+        "Law Enforcement",
+        "Law Practice"
+      ]
+    },
+    {
+      "umbrella": "Legal",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Legal",
+        "Alternative Dispute Resolution",
+        "Legal Services",
+        "Legislative Offices"
+      ],
+      "industries": [
+        "Alternative Dispute Resolution",
+        "Legal Services",
+        "Legislative Offices"
+      ]
+    },
+    {
+      "umbrella": "Logistics and transport",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Logistics and transport",
+        "Fisheries",
+        "Ground Passenger Transportation",
+        "Interurban and Rural Bus Services",
+        "Maritime Transportation",
+        "Pipeline Transportation",
+        "Rail Transportation",
+        "School and Employee Bus Services",
+        "Shuttles and Special Needs Transportation Services",
+        "Sightseeing Transportation",
+        "Taxi and Limousine Services",
+        "Transportation Equipment Manufacturing",
+        "Transportation Programs",
+        "Transportation, Logistics, Supply Chain and Storage",
+        "Truck Transportation",
+        "Urban Transit Services",
+        "Wholesale Import and Export"
+      ],
+      "industries": [
+        "Fisheries",
+        "Ground Passenger Transportation",
+        "Interurban and Rural Bus Services",
+        "Maritime Transportation",
+        "Pipeline Transportation",
+        "Rail Transportation",
+        "School and Employee Bus Services",
+        "Shuttles and Special Needs Transportation Services",
+        "Sightseeing Transportation",
+        "Taxi and Limousine Services",
+        "Transportation Equipment Manufacturing",
+        "Transportation Programs",
+        "Transportation, Logistics, Supply Chain and Storage",
+        "Truck Transportation",
+        "Urban Transit Services",
+        "Wholesale Import and Export"
+      ]
+    },
+    {
+      "umbrella": "Manufacturing",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Manufacturing",
+        "Abrasives and Nonmetallic Minerals Manufacturing",
+        "Accessible Hardware Manufacturing",
+        "Agriculture, Construction, Mining Machinery Manufacturing",
+        "Alternative Fuel Vehicle Manufacturing",
+        "Appliances, Electrical, and Electronics Manufacturing",
+        "Architectural and Structural Metal Manufacturing",
+        "Artificial Rubber and Synthetic Fiber Manufacturing",
+        "Audio and Video Equipment Manufacturing",
+        "Automation Machinery Manufacturing",
+        "Boilers, Tanks, and Shipping Container Manufacturing",
+        "Clay and Refractory Products Manufacturing",
+        "Climate Technology Product Manufacturing",
+        "Communications Equipment Manufacturing",
+        "Construction Hardware Manufacturing",
+        "Cutlery and Handtool Manufacturing",
+        "Electric Lighting Equipment Manufacturing",
+        "Electrical Equipment Manufacturing",
+        "Engines and Power Transmission Equipment Manufacturing",
+        "Footwear Manufacturing",
+        "Fuel Cell Manufacturing",
+        "Furniture",
+        "Furniture and Home Furnishings Manufacturing",
+        "Glass Product Manufacturing",
+        "Glass, Ceramics and Concrete Manufacturing",
+        "HVAC and Refrigeration Equipment Manufacturing",
+        "Household Appliance Manufacturing",
+        "Household and Institutional Furniture Manufacturing",
+        "Industrial Machinery Manufacturing",
+        "Leather Product Manufacturing",
+        "Lime and Gypsum Products Manufacturing",
+        "Machinery Manufacturing",
+        "Mattress and Blinds Manufacturing",
+        "Measuring and Control Instrument Manufacturing",
+        "Metal Valve, Ball, and Roller Manufacturing",
+        "Metalworking Machinery Manufacturing",
+        "Motor Vehicle Manufacturing",
+        "Motor Vehicle Parts Manufacturing",
+        "Office Furniture and Fixtures Manufacturing",
+        "Paint, Coating, and Adhesive Manufacturing",
+        "Paper and Forest Product Manufacturing",
+        "Personal Care Product Manufacturing",
+        "Primary Metal Manufacturing",
+        "Railroad Equipment Manufacturing",
+        "Renewable Energy Equipment Manufacturing",
+        "Robot Manufacturing",
+        "Semiconductor Manufacturing",
+        "Shipbuilding",
+        "Soap and Cleaning Product Manufacturing",
+        "Spring and Wire Product Manufacturing",
+        "Turned Products and Fastener Manufacturing",
+        "Women's Handbag Manufacturing",
+        "Wood Product Manufacturing"
+      ],
+      "industries": [
+        "Abrasives and Nonmetallic Minerals Manufacturing",
+        "Accessible Hardware Manufacturing",
+        "Agriculture, Construction, Mining Machinery Manufacturing",
+        "Alternative Fuel Vehicle Manufacturing",
+        "Appliances, Electrical, and Electronics Manufacturing",
+        "Architectural and Structural Metal Manufacturing",
+        "Artificial Rubber and Synthetic Fiber Manufacturing",
+        "Audio and Video Equipment Manufacturing",
+        "Automation Machinery Manufacturing",
+        "Boilers, Tanks, and Shipping Container Manufacturing",
+        "Clay and Refractory Products Manufacturing",
+        "Climate Technology Product Manufacturing",
+        "Communications Equipment Manufacturing",
+        "Construction Hardware Manufacturing",
+        "Cutlery and Handtool Manufacturing",
+        "Electric Lighting Equipment Manufacturing",
+        "Electrical Equipment Manufacturing",
+        "Engines and Power Transmission Equipment Manufacturing",
+        "Footwear Manufacturing",
+        "Fuel Cell Manufacturing",
+        "Furniture",
+        "Furniture and Home Furnishings Manufacturing",
+        "Glass Product Manufacturing",
+        "Glass, Ceramics and Concrete Manufacturing",
+        "Household and Institutional Furniture Manufacturing",
+        "Household Appliance Manufacturing",
+        "HVAC and Refrigeration Equipment Manufacturing",
+        "Industrial Machinery Manufacturing",
+        "Leather Product Manufacturing",
+        "Lime and Gypsum Products Manufacturing",
+        "Machinery Manufacturing",
+        "Manufacturing",
+        "Mattress and Blinds Manufacturing",
+        "Measuring and Control Instrument Manufacturing",
+        "Metal Valve, Ball, and Roller Manufacturing",
+        "Metalworking Machinery Manufacturing",
+        "Motor Vehicle Manufacturing",
+        "Motor Vehicle Parts Manufacturing",
+        "Office Furniture and Fixtures Manufacturing",
+        "Paint, Coating, and Adhesive Manufacturing",
+        "Paper and Forest Product Manufacturing",
+        "Personal Care Product Manufacturing",
+        "Primary Metal Manufacturing",
+        "Railroad Equipment Manufacturing",
+        "Renewable Energy Equipment Manufacturing",
+        "Robot Manufacturing",
+        "Semiconductor Manufacturing",
+        "Shipbuilding",
+        "Soap and Cleaning Product Manufacturing",
+        "Spring and Wire Product Manufacturing",
+        "Turned Products and Fastener Manufacturing",
+        "Women's Handbag Manufacturing",
+        "Wood Product Manufacturing"
+      ]
+    },
+    {
+      "umbrella": "Marketing",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Marketing",
+        "Market Research",
+        "Marketing Services"
+      ],
+      "industries": [
+        "Market Research",
+        "Marketing Services"
+      ]
+    },
+    {
+      "umbrella": "Media",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Media",
+        "Artists and Writers",
+        "Blogs",
+        "Book Publishing",
+        "Book and Periodical Publishing",
+        "Broadcast Media Production and Distribution",
+        "Business Content",
+        "Internet News",
+        "Internet Publishing",
+        "Libraries",
+        "Magnetic and Optical Media Manufacturing",
+        "Media Production",
+        "Media and Telecommunications",
+        "Newspaper Publishing",
+        "Online Media",
+        "Periodical Publishing",
+        "Printing Services",
+        "Retail Books and Printed News",
+        "Social Networking Platforms",
+        "Writing and Editing"
+      ],
+      "industries": [
+        "Artists and Writers",
+        "Blogs",
+        "Book and Periodical Publishing",
+        "Book Publishing",
+        "Broadcast Media Production and Distribution",
+        "Business Content",
+        "Internet News",
+        "Internet Publishing",
+        "Libraries",
+        "Magnetic and Optical Media Manufacturing",
+        "Media and Telecommunications",
+        "Media Production",
+        "Newspaper Publishing",
+        "Online Media",
+        "Periodical Publishing",
+        "Printing Services",
+        "Retail Books and Printed News",
+        "Social Networking Platforms",
+        "Writing and Editing"
+      ]
+    },
+    {
+      "umbrella": "Mining and metals",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Mining and metals",
+        "Coal Mining",
+        "Fabricated Metal Products",
+        "Metal Ore Mining",
+        "Metal Treatments",
+        "Mining",
+        "Nonmetallic Mineral Mining",
+        "Wholesale Metals and Minerals"
+      ],
+      "industries": [
+        "Coal Mining",
+        "Fabricated Metal Products",
+        "Metal Ore Mining",
+        "Metal Treatments",
+        "Mining",
+        "Nonmetallic Mineral Mining",
+        "Wholesale Metals and Minerals"
+      ]
+    },
+    {
+      "umbrella": "Nanotechnogoly",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Nanotechnogoly",
+        "Nanotechnology Research"
+      ],
+      "industries": [
+        "Nanotechnology Research"
+      ]
+    },
+    {
+      "umbrella": "Non profit",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Non profit",
+        "Non-profit Organization Management",
+        "Non-profit Organizations"
+      ],
+      "industries": [
+        "Non-profit Organization Management",
+        "Non-profit Organizations"
+      ]
+    },
+    {
+      "umbrella": "Oil and energy",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Oil and energy",
+        "Biomass Electric Power Generation",
+        "Electric Power Generation",
+        "Electric Power Transmission, Control, and Distribution",
+        "Fossil Fuel Electric Power Generation",
+        "Geothermal Electric Power Generation",
+        "Hydroelectric Power Generation",
+        "Natural Gas Distribution",
+        "Natural Gas Extraction",
+        "Nuclear Electric Power Generation",
+        "Oil Extraction",
+        "Oil and Coal Product Manufacturing",
+        "Oil and Gas",
+        "Oil, Gas, and Mining",
+        "Renewable Energy Power Generation",
+        "Renewable Energy Semiconductor Manufacturing",
+        "Services for Renewable Energy",
+        "Solar Electric Power Generation",
+        "Wholesale Petroleum and Petroleum Products",
+        "Wind Electric Power Generation"
+      ],
+      "industries": [
+        "Biomass Electric Power Generation",
+        "Electric Power Generation",
+        "Electric Power Transmission, Control, and Distribution",
+        "Fossil Fuel Electric Power Generation",
+        "Geothermal Electric Power Generation",
+        "Hydroelectric Power Generation",
+        "Natural Gas Distribution",
+        "Natural Gas Extraction",
+        "Nuclear Electric Power Generation",
+        "Oil and Coal Product Manufacturing",
+        "Oil and Gas",
+        "Oil Extraction",
+        "Oil, Gas, and Mining",
+        "Renewable Energy Power Generation",
+        "Renewable Energy Semiconductor Manufacturing",
+        "Services for Renewable Energy",
+        "Solar Electric Power Generation",
+        "Wholesale Petroleum and Petroleum Products",
+        "Wind Electric Power Generation"
+      ]
+    },
+    {
+      "umbrella": "Others",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Others",
+        "Biotechnology Research",
+        "Holding Companies",
+        "Industry Associations",
+        "Performing Arts",
+        "Religious Institutions",
+        "Think Tanks",
+        "Waste Treatment and Disposal"
+      ],
+      "industries": [
+        "Biotechnology Research",
+        "Holding Companies",
+        "Industry Associations",
+        "Performing Arts",
+        "Religious Institutions",
+        "Think Tanks",
+        "Waste Treatment and Disposal"
+      ]
+    },
+    {
+      "umbrella": "Packaging",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Packaging",
+        "Freight and Package Transportation",
+        "Packaging and Containers Manufacturing"
+      ],
+      "industries": [
+        "Freight and Package Transportation",
+        "Packaging and Containers Manufacturing"
+      ]
+    },
+    {
+      "umbrella": "Plastics",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Plastics",
+        "Plastics Manufacturing",
+        "Plastics and Rubber Product Manufacturing",
+        "Rubber Products Manufacturing"
+      ],
+      "industries": [
+        "Plastics and Rubber Product Manufacturing",
+        "Plastics Manufacturing",
+        "Rubber Products Manufacturing"
+      ]
+    },
+    {
+      "umbrella": "Real estate",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Real estate",
+        "Accessible Architecture and Design",
+        "Architecture and Planning",
+        "Building Equipment Contractors",
+        "Building Finishing Contractors",
+        "Building Materials",
+        "Building Structure and Exterior Contractors",
+        "Civil Engineering",
+        "Commercial and Service Industry Machinery Manufacturing",
+        "Community Development and Urban Planning",
+        "Construction",
+        "Highway, Street, and Bridge Construction",
+        "Housing and Community Development",
+        "Interior Design",
+        "Leasing Non-residential Real Estate",
+        "Leasing Residential Real Estate",
+        "Nonresidential Building Construction",
+        "Real Estate",
+        "Real Estate Agents and Brokers",
+        "Real Estate and Equipment Rental Services",
+        "Residential Building Construction",
+        "Subdivision of Land",
+        "Trusts and Estates",
+        "Utility System Construction",
+        "Wholesale Building Materials"
+      ],
+      "industries": [
+        "Accessible Architecture and Design",
+        "Architecture and Planning",
+        "Building Equipment Contractors",
+        "Building Finishing Contractors",
+        "Building Materials",
+        "Building Structure and Exterior Contractors",
+        "Civil Engineering",
+        "Commercial and Service Industry Machinery Manufacturing",
+        "Community Development and Urban Planning",
+        "Construction",
+        "Highway, Street, and Bridge Construction",
+        "Housing and Community Development",
+        "Interior Design",
+        "Leasing Non-residential Real Estate",
+        "Leasing Residential Real Estate",
+        "Nonresidential Building Construction",
+        "Real Estate",
+        "Real Estate Agents and Brokers",
+        "Real Estate and Equipment Rental Services",
+        "Residential Building Construction",
+        "Subdivision of Land",
+        "Trusts and Estates",
+        "Utility System Construction",
+        "Wholesale Building Materials"
+      ]
+    },
+    {
+      "umbrella": "Repair and Maintenance",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Repair and Maintenance",
+        "Commercial and Industrial Machinery Maintenance",
+        "Electronic and Precision Equipment Maintenance",
+        "Footwear and Leather Goods Repair",
+        "Reupholstery and Furniture Repair",
+        "Vehicle Repair and Maintenance"
+      ],
+      "industries": [
+        "Commercial and Industrial Machinery Maintenance",
+        "Electronic and Precision Equipment Maintenance",
+        "Footwear and Leather Goods Repair",
+        "Repair and Maintenance",
+        "Reupholstery and Furniture Repair",
+        "Vehicle Repair and Maintenance"
+      ]
+    },
+    {
+      "umbrella": "Restaurants",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Restaurants"
+      ],
+      "industries": [
+        "Restaurants"
+      ]
+    },
+    {
+      "umbrella": "Retail",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Retail",
+        "Apparel Manufacturing",
+        "Building Construction",
+        "Consumer Goods Rental",
+        "Fashion Accessories Manufacturing",
+        "Luxury Goods & Jewelry",
+        "Online and Mail Order Retail",
+        "Retail Apparel and Fashion",
+        "Retail Appliances, Electrical, and Electronic Equipment",
+        "Retail Art Dealers",
+        "Retail Art Supplies",
+        "Retail Building Materials and Garden Equipment",
+        "Retail Florists",
+        "Retail Furniture and Home Furnishings",
+        "Retail Gasoline",
+        "Retail Groceries",
+        "Retail Health and Personal Care Products",
+        "Retail Luxury Goods and Jewelry",
+        "Retail Motor Vehicles",
+        "Retail Musical Instruments",
+        "Retail Office Equipment",
+        "Retail Office Supplies and Gifts",
+        "Retail Pharmacies",
+        "Retail Recyclable Materials & Used Merchandise",
+        "Smart Meter Manufacturing",
+        "Warehousing and Storage",
+        "Wholesale",
+        "Wholesale Apparel and Sewing Supplies",
+        "Wholesale Appliances, Electrical, and Electronics",
+        "Wholesale Chemical and Allied Products",
+        "Wholesale Computer Equipment",
+        "Wholesale Drugs and Sundries",
+        "Wholesale Footwear",
+        "Wholesale Furniture and Home Furnishings",
+        "Wholesale Hardware, Plumbing, Heating Equipment",
+        "Wholesale Luxury Goods and Jewelry",
+        "Wholesale Machinery",
+        "Wholesale Motor Vehicles and Parts",
+        "Wholesale Paper Products",
+        "Wholesale Photography Equipment and Supplies",
+        "Wholesale Raw Farm Products",
+        "Wholesale Recyclable Materials"
+      ],
+      "industries": [
+        "Apparel Manufacturing",
+        "Building Construction",
+        "Consumer Goods Rental",
+        "Fashion Accessories Manufacturing",
+        "Luxury Goods & Jewelry",
+        "Online and Mail Order Retail",
+        "Retail",
+        "Retail Apparel and Fashion",
+        "Retail Appliances, Electrical, and Electronic Equipment",
+        "Retail Art Dealers",
+        "Retail Art Supplies",
+        "Retail Building Materials and Garden Equipment",
+        "Retail Florists",
+        "Retail Furniture and Home Furnishings",
+        "Retail Gasoline",
+        "Retail Groceries",
+        "Retail Health and Personal Care Products",
+        "Retail Luxury Goods and Jewelry",
+        "Retail Motor Vehicles",
+        "Retail Musical Instruments",
+        "Retail Office Equipment",
+        "Retail Office Supplies and Gifts",
+        "Retail Pharmacies",
+        "Retail Recyclable Materials & Used Merchandise",
+        "Smart Meter Manufacturing",
+        "Warehousing and Storage",
+        "Wholesale",
+        "Wholesale Apparel and Sewing Supplies",
+        "Wholesale Appliances, Electrical, and Electronics",
+        "Wholesale Chemical and Allied Products",
+        "Wholesale Computer Equipment",
+        "Wholesale Drugs and Sundries",
+        "Wholesale Footwear",
+        "Wholesale Furniture and Home Furnishings",
+        "Wholesale Hardware, Plumbing, Heating Equipment",
+        "Wholesale Luxury Goods and Jewelry",
+        "Wholesale Machinery",
+        "Wholesale Motor Vehicles and Parts",
+        "Wholesale Paper Products",
+        "Wholesale Photography Equipment and Supplies",
+        "Wholesale Raw Farm Products",
+        "Wholesale Recyclable Materials"
+      ]
+    },
+    {
+      "umbrella": "Security and investigations",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Security and investigations",
+        "Securities and Commodity Exchanges",
+        "Security Guards and Patrol Services",
+        "Security Systems Services"
+      ],
+      "industries": [
+        "Securities and Commodity Exchanges",
+        "Security Guards and Patrol Services",
+        "Security Systems Services"
+      ]
+    },
+    {
+      "umbrella": "Security and Investigations",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Security and Investigations"
+      ],
+      "industries": [
+        "Security and Investigations"
+      ]
+    },
+    {
+      "umbrella": "Services",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Services",
+        "Administrative and Support Services",
+        "Advertising Services",
+        "Blockchain Services",
+        "Business Consulting and Services",
+        "Child Day Care Services",
+        "Commercial and Industrial Equipment Rental",
+        "Community Services",
+        "Consumer Services",
+        "Design Services",
+        "Emergency and Relief Services",
+        "Engineering Services",
+        "Environmental Quality Programs",
+        "Environmental Services",
+        "Equipment Rental Services",
+        "Events Services",
+        "Executive Offices",
+        "Executive Search Services",
+        "Facilities Services",
+        "Health and Human Services",
+        "Household Services",
+        "Individual and Family Services",
+        "Information Services",
+        "Janitorial Services",
+        "Landscaping Services",
+        "Laundry and Drycleaning Services",
+        "Mobile Food Services",
+        "Office Administration",
+        "Operations Consulting",
+        "Personal Care Services",
+        "Personal and Laundry Services",
+        "Pet Services",
+        "Public Policy Offices",
+        "Public Relations and Communications Services",
+        "Recreational Facilities",
+        "Research Services",
+        "Strategic Management Services",
+        "Surveying and Mapping Services",
+        "Temporary Help Services",
+        "Vocational Rehabilitation Services",
+        "Water, Waste, Steam, and Air Conditioning Services"
+      ],
+      "industries": [
+        "Administrative and Support Services",
+        "Advertising Services",
+        "Blockchain Services",
+        "Business Consulting and Services",
+        "Child Day Care Services",
+        "Commercial and Industrial Equipment Rental",
+        "Community Services",
+        "Consumer Services",
+        "Design Services",
+        "Emergency and Relief Services",
+        "Engineering Services",
+        "Environmental Quality Programs",
+        "Environmental Services",
+        "Equipment Rental Services",
+        "Events Services",
+        "Executive Offices",
+        "Executive Search Services",
+        "Facilities Services",
+        "Health and Human Services",
+        "Household Services",
+        "Individual and Family Services",
+        "Information Services",
+        "Janitorial Services",
+        "Landscaping Services",
+        "Laundry and Drycleaning Services",
+        "Mobile Food Services",
+        "Office Administration",
+        "Operations Consulting",
+        "Personal and Laundry Services",
+        "Personal Care Services",
+        "Pet Services",
+        "Public Policy Offices",
+        "Public Relations and Communications Services",
+        "Recreational Facilities",
+        "Research Services",
+        "Strategic Management Services",
+        "Surveying and Mapping Services",
+        "Temporary Help Services",
+        "Vocational Rehabilitation Services",
+        "Water, Waste, Steam, and Air Conditioning Services"
+      ]
+    },
+    {
+      "umbrella": "Sports",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Sports",
+        "Dance Companies",
+        "Gambling Facilities and Casinos",
+        "Golf Courses and Country Clubs",
+        "Mobile Gaming Apps",
+        "Performing Arts and Spectator Sports",
+        "Racetracks",
+        "Skiing Facilities",
+        "Spectator Sports",
+        "Sporting Goods Manufacturing",
+        "Sports Teams and Clubs",
+        "Sports and Recreation Instruction"
+      ],
+      "industries": [
+        "Dance Companies",
+        "Gambling Facilities and Casinos",
+        "Golf Courses and Country Clubs",
+        "Mobile Gaming Apps",
+        "Performing Arts and Spectator Sports",
+        "Racetracks",
+        "Skiing Facilities",
+        "Spectator Sports",
+        "Sporting Goods Manufacturing",
+        "Sports and Recreation Instruction",
+        "Sports Teams and Clubs"
+      ]
+    },
+    {
+      "umbrella": "Telecom",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Telecom",
+        "Cable and Satellite Programming",
+        "Radio and Television Broadcasting",
+        "Satellite Telecommunications",
+        "Telecommunications",
+        "Telecommunications Carriers",
+        "Wireless Services"
+      ],
+      "industries": [
+        "Cable and Satellite Programming",
+        "Radio and Television Broadcasting",
+        "Satellite Telecommunications",
+        "Telecommunications",
+        "Telecommunications Carriers",
+        "Wireless Services"
+      ]
+    },
+    {
+      "umbrella": "Textiles",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Textiles",
+        "Textile Manufacturing"
+      ],
+      "industries": [
+        "Textile Manufacturing"
+      ]
+    },
+    {
+      "umbrella": "Tobacco",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Tobacco",
+        "Tobacco Manufacturing"
+      ],
+      "industries": [
+        "Tobacco Manufacturing"
+      ]
+    },
+    {
+      "umbrella": "Travel",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Travel",
+        "Amusement Parks and Arcades",
+        "Historical Sites",
+        "Leisure, Travel & Tourism",
+        "Museums, Historical Sites, and Zoos",
+        "Travel Arrangements",
+        "Zoos and Botanical Gardens"
+      ],
+      "industries": [
+        "Amusement Parks and Arcades",
+        "Historical Sites",
+        "Leisure, Travel & Tourism",
+        "Museums, Historical Sites, and Zoos",
+        "Travel Arrangements",
+        "Zoos and Botanical Gardens"
+      ]
+    },
+    {
+      "umbrella": "Utilities",
+      "field": "industry",
+      "useIndustryWhenUserSays": [
+        "Utilities",
+        "Utilities Administration"
+      ],
+      "industries": [
+        "Utilities",
+        "Utilities Administration"
+      ]
+    }
+  ],
+  "conflictExamples": [
+    {
+      "input": "FinTech companies in Bangalore",
+      "classificationOutput": {
+        "speciality": [
+          "FinTech"
+        ]
+      },
+      "executionBehavior": "Search speciality keywords for FinTech and hard-OR the Finance industry floor.",
+      "explanation": "FinTech remains speciality for precision; Finance floor is added invisibly by execution for recall."
+    },
+    {
+      "input": "Finance companies",
+      "classificationOutput": {
+        "industry": [
+          "Finance"
+        ]
+      },
+      "executionBehavior": "Search the Finance industry umbrella/values directly.",
+      "explanation": "Finance is an industry umbrella, not a speciality."
+    },
+    {
+      "input": "HealthTech companies",
+      "classificationOutput": {
+        "speciality": [
+          "Healthtech",
+          "Healthcare Technology"
+        ]
+      },
+      "executionBehavior": "Search HealthTech speciality keywords and hard-OR the Healthcare industry floor.",
+      "explanation": "Healthcare is the recall floor; HealthTech is the speciality signal."
+    },
+    {
+      "input": "Telecom companies using UCaaS",
+      "classificationOutput": {
+        "industry": [
+          "Telecom"
+        ],
+        "speciality": [
+          "UCaaS"
+        ]
+      },
+      "executionBehavior": "Keep Telecom as user-visible industry and use the UC execution floor if the query is anchored on UC.",
+      "explanation": "Telecom is the sector; UCaaS is the communications product speciality."
+    },
+    {
+      "input": "BFSI SaaS companies",
+      "classificationOutput": {
+        "industry": [
+          "Banking",
+          "Financial Services",
+          "Insurance"
+        ],
+        "speciality": [
+          "SaaS"
+        ]
+      },
+      "executionBehavior": "Use BFSI industry filters from classification; apply SaaS speciality keywords with broad IT floor as boost only.",
+      "explanation": "BFSI is a clean industry alias; SaaS is a horizontal speciality."
+    }
+  ],
+  "classificationVsExecution": {
+    "principle": "Classification is not execution. The classifier preserves precise user intent by keeping technology verticals in speciality; the search service may add an industry recall floor at execution time.",
+    "classificationLayer": {
+      "owner": "AI Search config",
+      "job": "Map user terms to visible filters. Technology verticals remain speciality terms and do not become industry filters.",
+      "invariant": "doNotMapToIndustry means do not expose the floor as a classifier-produced industry filter."
+    },
+    "executionLayer": {
+      "owner": "Search service / verticals table",
+      "job": "For speciality umbrella queries, run speciality keyword matching OR/boosted against an exact industry floor from this config.",
+      "queryShape": "speciality:<umbrella keywords> OR industry:<executionIndustryFloor.industries>, using floor mode to decide hard OR vs boost.",
+      "validationRequired": "Before deploying, validate every floor industry string against the live searchable company/contact index and drop values with zero terms count."
+    }
+  },
+  "verticalsTable": [
+    {
+      "specialityUmbrella": "FinTech",
+      "specialityKeywords": [
+        "FinTech",
+        "mobile payment solution",
+        "digital wallet solution",
+        "online payment solution",
+        "Cross border payments solution",
+        "Debit card solution",
+        "credit card solution",
+        "Ecommerce Payment Processing",
+        "e-Wallet Solution",
+        "Payment Gateway Solution",
+        "Payment solutions",
+        "Tokenization software",
+        "Loyalty solution",
+        "POS infrastructure software",
+        "Anti-Fraud Solution",
+        "Credit Scoring Solution",
+        "Credit Reporting Solution",
+        "BNPL solution",
+        "Open banking software",
+        "Core banking software",
+        "Digital banking platform",
+        "Wealth management software",
+        "Personal finance management software",
+        "RegTech software",
+        "KYC software",
+        "AML software",
+        "Loan origination software",
+        "Loan servicing software",
+        "InsurTech software",
+        "Embedded finance platform"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Finance"
+        ],
+        "industries": [
+          "Accounting",
+          "Banking",
+          "Capital Markets",
+          "Collection Agencies",
+          "Credit Intermediation",
+          "Financial Services",
+          "Fundraising",
+          "Funds and Trusts",
+          "Insurance",
+          "Insurance Agencies and Brokerages",
+          "Insurance and Employee Benefit Funds",
+          "Insurance Carriers",
+          "International Trade and Development",
+          "Investment Advice",
+          "Investment Banking",
+          "Investment Management",
+          "Loan Brokers",
+          "Pension Funds",
+          "Philanthropic Fundraising Services",
+          "Specialty Trade Contractors",
+          "Venture Capital and Private Equity Principals"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "HealthTech",
+      "specialityKeywords": [
+        "Healthtech",
+        "Healthcare Technology",
+        "Telemedicine software",
+        "Electronic Health Record (EHR) Software",
+        "Hospital management software",
+        "Medical billing software",
+        "Clinical Software",
+        "Drug Discovery Software",
+        "Patient engagement software",
+        "Remote patient monitoring software",
+        "Practice management software",
+        "Revenue cycle management software",
+        "Healthcare analytics software",
+        "Laboratory information management software",
+        "Medical imaging software",
+        "Pharmacy management software",
+        "Care coordination software",
+        "Digital therapeutics software",
+        "Clinical trial management software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Healthcare"
+        ],
+        "industries": [
+          "Alternative Medicine",
+          "Ambulance Services",
+          "Chiropractors",
+          "Correctional Institutions",
+          "Dentists",
+          "Family Planning Centers",
+          "Health, Wellness & Fitness",
+          "Home Health Care Services",
+          "Hospitals",
+          "Hospitals and Health Care",
+          "Medical and Diagnostic Laboratories",
+          "Medical Equipment Manufacturing",
+          "Medical Practices",
+          "Mental Health Care",
+          "Nursing Homes and Residential Care Facilities",
+          "Optometrists",
+          "Outpatient Care Centers",
+          "Physical, Occupational and Speech Therapists",
+          "Physicians",
+          "Public Health",
+          "Services for the Elderly and Disabled",
+          "Veterinary",
+          "Veterinary Services",
+          "Wellness and Fitness Services"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "SaaS",
+      "specialityKeywords": [
+        "SaaS",
+        "B2B SaaS",
+        "Enterprise SaaS",
+        "Cloud software",
+        "Subscription software",
+        "CRM software",
+        "Marketing automation software",
+        "Sales engagement software",
+        "Customer support software",
+        "Help desk software",
+        "Project management software",
+        "HR software",
+        "Payroll software",
+        "Accounting software",
+        "ERP software",
+        "Workflow automation software",
+        "Business intelligence software",
+        "Data analytics software",
+        "Collaboration software",
+        "Productivity software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal",
+        "floorSourceUmbrellas": [
+          "Information Technology",
+          "Information technology"
+        ],
+        "industries": [
+          "Software Development",
+          "IT Services and IT Consulting",
+          "Technology, Information and Internet",
+          "Technology, Information and Media",
+          "IT System Custom Software Development",
+          "Internet Marketplace Platforms",
+          "Data Infrastructure and Analytics"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "Unified Communications",
+      "specialityKeywords": [
+        "Voice",
+        "Video",
+        "Personal messaging",
+        "Team messaging",
+        "Voicemail",
+        "Content sharing",
+        "UCaaS",
+        "Contact center software",
+        "Cloud telephony",
+        "VoIP software",
+        "Business phone system",
+        "Video conferencing software",
+        "Web conferencing software",
+        "Team collaboration software",
+        "SIP trunking",
+        "Call recording software",
+        "Call analytics software",
+        "Omnichannel communication software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Telecom"
+        ],
+        "industries": [
+          "Cable and Satellite Programming",
+          "Radio and Television Broadcasting",
+          "Satellite Telecommunications",
+          "Telecommunications",
+          "Telecommunications Carriers",
+          "Wireless Services"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "Cybersecurity",
+      "specialityKeywords": [
+        "Cybersecurity",
+        "Endpoint security software",
+        "Network security software",
+        "Cloud security software",
+        "Application security software",
+        "Identity and access management software",
+        "Single sign-on software",
+        "Multi-factor authentication software",
+        "Zero trust security software",
+        "SIEM software",
+        "SOAR software",
+        "Threat intelligence software",
+        "Vulnerability management software",
+        "Penetration testing software",
+        "Data loss prevention software",
+        "Email security software",
+        "Security awareness training software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal",
+        "floorSourceUmbrellas": [
+          "Information Technology",
+          "Security and investigations"
+        ],
+        "industries": [
+          "Computer and Network Security",
+          "Data Security Software Products",
+          "IT Services and IT Consulting",
+          "Software Development",
+          "Technology, Information and Internet",
+          "Security Systems Services"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "AI",
+      "specialityKeywords": [
+        "Artificial Intelligence",
+        "Generative AI",
+        "Machine Learning",
+        "Natural Language Processing",
+        "Computer Vision",
+        "Predictive analytics software",
+        "AI platform",
+        "MLOps software",
+        "Model monitoring software",
+        "AI assistant software",
+        "Conversational AI software",
+        "Chatbot software",
+        "Voice AI software",
+        "Document AI software",
+        "Recommendation engine software",
+        "Decision intelligence software",
+        "Data labeling software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal",
+        "floorSourceUmbrellas": [
+          "Information Technology",
+          "Information technology"
+        ],
+        "industries": [
+          "Software Development",
+          "IT Services and IT Consulting",
+          "Technology, Information and Internet",
+          "Business Intelligence Platforms",
+          "Robotics Engineering",
+          "Data Security Software Products",
+          "Data Infrastructure and Analytics"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "MarTech",
+      "specialityKeywords": [
+        "MarTech",
+        "Marketing automation software",
+        "Email marketing software",
+        "Customer data platform",
+        "Demand generation software",
+        "Account based marketing software",
+        "Campaign management software",
+        "Social media management software",
+        "SEO software",
+        "Content marketing software",
+        "Digital asset management software",
+        "Web analytics software",
+        "Conversion rate optimization software",
+        "Personalization software",
+        "Loyalty marketing software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Marketing",
+          "Services"
+        ],
+        "industries": [
+          "Market Research",
+          "Marketing Services",
+          "Advertising Services"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "AdTech",
+      "specialityKeywords": [
+        "AdTech",
+        "Programmatic advertising software",
+        "Demand side platform",
+        "Supply side platform",
+        "Ad exchange software",
+        "Ad server software",
+        "Media buying software",
+        "Attribution software",
+        "Audience data platform",
+        "Retargeting software",
+        "Mobile advertising software",
+        "Connected TV advertising software",
+        "Brand safety software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Marketing",
+          "Services"
+        ],
+        "industries": [
+          "Market Research",
+          "Marketing Services",
+          "Advertising Services"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "EdTech",
+      "specialityKeywords": [
+        "EdTech",
+        "Education Technology",
+        "Learning management system",
+        "Student information system",
+        "Virtual classroom software",
+        "Online learning platform",
+        "Course authoring software",
+        "Assessment software",
+        "Proctoring software",
+        "Tutoring software",
+        "Corporate learning software",
+        "Education analytics software",
+        "Admissions software",
+        "School management software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Education"
+        ],
+        "industries": [
+          "Cosmetology and Barber Schools",
+          "E-learning",
+          "E-Learning Providers",
+          "Education",
+          "Education Administration Programs",
+          "Education Management",
+          "Fine Arts Schools",
+          "Flight Training",
+          "Higher Education",
+          "Language Schools",
+          "Primary and Secondary Education",
+          "Professional Organizations",
+          "Professional Services",
+          "Professional Training and Coaching",
+          "Savings Institutions",
+          "Secretarial Schools",
+          "Technical and Vocational Training"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "HRTech",
+      "specialityKeywords": [
+        "HRTech",
+        "Human resources software",
+        "Applicant tracking system",
+        "Recruiting software",
+        "Talent management software",
+        "Performance management software",
+        "Employee engagement software",
+        "Learning experience platform",
+        "Payroll software",
+        "Benefits administration software",
+        "Workforce management software",
+        "Time tracking software",
+        "Onboarding software",
+        "Compensation management software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal_with_hr_signal",
+        "floorSourceUmbrellas": [
+          "Human resources",
+          "Information Technology"
+        ],
+        "industries": [
+          "Human Resources Services",
+          "Staffing and Recruiting",
+          "Software Development",
+          "IT Services and IT Consulting",
+          "Technology, Information and Internet"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "PropTech",
+      "specialityKeywords": [
+        "PropTech",
+        "Property management software",
+        "Real estate CRM software",
+        "Tenant management software",
+        "Lease management software",
+        "Facility management software",
+        "Construction management software",
+        "Building management software",
+        "Smart building software",
+        "Real estate analytics software",
+        "Mortgage technology software",
+        "Home valuation software",
+        "Virtual tour software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Real estate"
+        ],
+        "industries": [
+          "Accessible Architecture and Design",
+          "Architecture and Planning",
+          "Building Equipment Contractors",
+          "Building Finishing Contractors",
+          "Building Materials",
+          "Building Structure and Exterior Contractors",
+          "Civil Engineering",
+          "Commercial and Service Industry Machinery Manufacturing",
+          "Community Development and Urban Planning",
+          "Construction",
+          "Highway, Street, and Bridge Construction",
+          "Housing and Community Development",
+          "Interior Design",
+          "Leasing Non-residential Real Estate",
+          "Leasing Residential Real Estate",
+          "Nonresidential Building Construction",
+          "Real Estate",
+          "Real Estate Agents and Brokers",
+          "Real Estate and Equipment Rental Services",
+          "Residential Building Construction",
+          "Subdivision of Land",
+          "Trusts and Estates",
+          "Utility System Construction",
+          "Wholesale Building Materials"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "LegalTech",
+      "specialityKeywords": [
+        "LegalTech",
+        "Contract management software",
+        "Legal practice management software",
+        "E-discovery software",
+        "Matter management software",
+        "Legal research software",
+        "Document automation software",
+        "Compliance management software",
+        "Intellectual property management software",
+        "Legal billing software",
+        "CLM software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Legal",
+          "Law"
+        ],
+        "industries": [
+          "Alternative Dispute Resolution",
+          "Legal Services",
+          "Legislative Offices",
+          "Courts of Law",
+          "Law Enforcement",
+          "Law Practice"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "Supply Chain Tech",
+      "specialityKeywords": [
+        "Supply chain software",
+        "Logistics software",
+        "Transportation management software",
+        "Warehouse management software",
+        "Inventory management software",
+        "Order management software",
+        "Procurement software",
+        "Supplier management software",
+        "Demand planning software",
+        "Fleet management software",
+        "Route optimization software",
+        "Freight management software",
+        "Last mile delivery software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Logistics and transport"
+        ],
+        "industries": [
+          "Fisheries",
+          "Ground Passenger Transportation",
+          "Interurban and Rural Bus Services",
+          "Maritime Transportation",
+          "Pipeline Transportation",
+          "Rail Transportation",
+          "School and Employee Bus Services",
+          "Shuttles and Special Needs Transportation Services",
+          "Sightseeing Transportation",
+          "Taxi and Limousine Services",
+          "Transportation Equipment Manufacturing",
+          "Transportation Programs",
+          "Transportation, Logistics, Supply Chain and Storage",
+          "Truck Transportation",
+          "Urban Transit Services",
+          "Wholesale Import and Export"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "Ecommerce Tech",
+      "specialityKeywords": [
+        "Ecommerce software",
+        "Commerce platform",
+        "Online marketplace software",
+        "Shopping cart software",
+        "Product information management software",
+        "Order management software",
+        "Inventory management software",
+        "Subscription commerce software",
+        "Headless commerce software",
+        "Retail analytics software",
+        "Point of sale software",
+        "Customer loyalty software",
+        "Returns management software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "hard_or",
+        "quality": "clean_sector",
+        "floorSourceUmbrellas": [
+          "Retail"
+        ],
+        "industries": [
+          "Apparel Manufacturing",
+          "Building Construction",
+          "Consumer Goods Rental",
+          "Fashion Accessories Manufacturing",
+          "Luxury Goods & Jewelry",
+          "Online and Mail Order Retail",
+          "Retail",
+          "Retail Apparel and Fashion",
+          "Retail Appliances, Electrical, and Electronic Equipment",
+          "Retail Art Dealers",
+          "Retail Art Supplies",
+          "Retail Building Materials and Garden Equipment",
+          "Retail Florists",
+          "Retail Furniture and Home Furnishings",
+          "Retail Gasoline",
+          "Retail Groceries",
+          "Retail Health and Personal Care Products",
+          "Retail Luxury Goods and Jewelry",
+          "Retail Motor Vehicles",
+          "Retail Musical Instruments",
+          "Retail Office Equipment",
+          "Retail Office Supplies and Gifts",
+          "Retail Pharmacies",
+          "Retail Recyclable Materials & Used Merchandise",
+          "Smart Meter Manufacturing",
+          "Warehousing and Storage",
+          "Wholesale",
+          "Wholesale Apparel and Sewing Supplies",
+          "Wholesale Appliances, Electrical, and Electronics",
+          "Wholesale Chemical and Allied Products",
+          "Wholesale Computer Equipment",
+          "Wholesale Drugs and Sundries",
+          "Wholesale Footwear",
+          "Wholesale Furniture and Home Furnishings",
+          "Wholesale Hardware, Plumbing, Heating Equipment",
+          "Wholesale Luxury Goods and Jewelry",
+          "Wholesale Machinery",
+          "Wholesale Motor Vehicles and Parts",
+          "Wholesale Paper Products",
+          "Wholesale Photography Equipment and Supplies",
+          "Wholesale Raw Farm Products",
+          "Wholesale Recyclable Materials"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "DevOps",
+      "specialityKeywords": [
+        "DevOps software",
+        "CI/CD software",
+        "Infrastructure as code software",
+        "Cloud cost management software",
+        "Observability software",
+        "Application performance monitoring software",
+        "Log management software",
+        "Incident management software",
+        "Feature flag software",
+        "API management software",
+        "Developer portal software",
+        "Container orchestration software",
+        "Kubernetes management software",
+        "Platform engineering software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal",
+        "floorSourceUmbrellas": [
+          "Information Technology"
+        ],
+        "industries": [
+          "Software Development",
+          "IT Services and IT Consulting",
+          "IT System Custom Software Development",
+          "IT System Data Services",
+          "IT System Design Services",
+          "IT System Operations and Maintenance",
+          "IT System Testing and Evaluation",
+          "Technology, Information and Internet"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "Data Infrastructure",
+      "specialityKeywords": [
+        "Data infrastructure software",
+        "Data warehouse software",
+        "Data lake software",
+        "Data pipeline software",
+        "ETL software",
+        "ELT software",
+        "Reverse ETL software",
+        "Data catalog software",
+        "Data governance software",
+        "Master data management software",
+        "Data quality software",
+        "Data observability software",
+        "Streaming data platform",
+        "Customer data infrastructure"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "boost",
+        "quality": "broad_horizontal",
+        "floorSourceUmbrellas": [
+          "Information Technology",
+          "Information technology"
+        ],
+        "industries": [
+          "Business Intelligence Platforms",
+          "IT System Data Services",
+          "Software Development",
+          "IT Services and IT Consulting",
+          "Technology, Information and Internet",
+          "Data Infrastructure and Analytics"
+        ]
+      }
+    },
+    {
+      "specialityUmbrella": "ClimateTech",
+      "specialityKeywords": [
+        "ClimateTech",
+        "CleanTech",
+        "Carbon accounting software",
+        "ESG reporting software",
+        "Sustainability management software",
+        "Energy management software",
+        "Renewable energy software",
+        "Grid management software",
+        "EV charging software",
+        "Fleet electrification software",
+        "Waste management software",
+        "Water management software",
+        "Environmental compliance software"
+      ],
+      "classifierField": "speciality",
+      "classifierIndustryMapping": "none",
+      "executionIndustryFloor": {
+        "mode": "boost_or_soft_or",
+        "quality": "partial_sector",
+        "floorSourceUmbrellas": [
+          "Oil and energy",
+          "Services",
+          "Manufacturing",
+          "Information Technology"
+        ],
+        "industries": [
+          "Biomass Electric Power Generation",
+          "Electric Power Generation",
+          "Electric Power Transmission, Control, and Distribution",
+          "Geothermal Electric Power Generation",
+          "Hydroelectric Power Generation",
+          "Renewable Energy Power Generation",
+          "Renewable Energy Semiconductor Manufacturing",
+          "Services for Renewable Energy",
+          "Solar Electric Power Generation",
+          "Wind Electric Power Generation",
+          "Environmental Quality Programs",
+          "Environmental Services",
+          "Climate Technology Product Manufacturing",
+          "Renewable Energy Equipment Manufacturing",
+          "Climate Data and Analytics"
+        ]
+      }
+    }
+  ]
+}

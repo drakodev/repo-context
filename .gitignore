@@ -28,6 +28,8 @@ perf.data
 gh-repo.txt
 goals.txt
 tasklist.md
+benchmark-runs/
+scripts/repo_eval_config.local.json
 .env
 .env.*
 !.env.example

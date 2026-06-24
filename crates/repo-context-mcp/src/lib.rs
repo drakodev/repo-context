@@ -7,6 +7,10 @@ use repo_context_core::fs_layout::ContextHome;
 use repo_context_core::go_analyzer::{run_go_analyzer, GoAnalyzerOptions};
 use repo_context_core::graph::{dependency_map, who_uses, DependencyMap, GraphEdge, WhoUses};
 use repo_context_core::index::index_repository_paths;
+use repo_context_core::memory::{
+    memory_stats, record_memory, search_memory, set_memory_status, MemoryInput, MemoryRecord,
+    MemorySearchOptions,
+};
 use repo_context_core::merkle::{repo_merkle_tree, MerkleTree};
 use repo_context_core::registry::{list_repositories, RepositoryRecord};
 use repo_context_core::repo::{git_diff_unified, git_ls_files, git_untracked_files};
@@ -27,6 +31,7 @@ use repo_context_core::vector::{
     qdrant_ensure_collections, qdrant_ensure_payload_indexes, qdrant_search, qdrant_status,
     qdrant_upsert_points, EmbeddingProviderStatus, LocalModelStatus, QdrantConfig, VectorPoint,
 };
+use repo_context_core::worktree::{worktree_status, WorktreeInfo, WorktreeStatus};
 use repo_context_core::Result;
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -456,13 +461,22 @@ fn handle_json_command(home: &ContextHome, line: &str) -> Result<Option<Value>> 
         "mcp_tool_validate" => mcp_tool_validate_json(home, &request),
         "tool_usage_examples" => tool_usage_examples_json(home, &request),
         "repo_health_report" => repo_health_report_json(home, &request),
+        "worktree_status" => worktree_status_json(home, &request),
         "security_report" => security_report_json(home, &request),
         "agent_readiness_report" => agent_readiness_report_json(home, &request),
         "context_pack_presets" => context_pack_presets_json(home, &request),
         "task_presets" => task_presets_json(home, &request),
         "agent_memory_note" => agent_memory_note_json(home, &request),
+        "memory_record" => memory_record_json(home, &request),
+        "memory_search" => memory_search_json(home, &request),
+        "memory_promote" => memory_promote_json(home, &request),
+        "why_changed" => why_changed_json(home, &request),
+        "context_feedback" => context_feedback_json(home, &request),
         "miss_report" => miss_report_json(home, &request),
         "context_summary" => context_summary_json(home, &request),
+        "coder_summary" => coder_summary_json(home, &request),
+        "coder_rerank" => coder_rerank_json(home, &request),
+        "coder_compress" => coder_compress_json(home, &request),
         "summary_cache_plan" => summary_cache_plan_json(home, &request),
         "local_model_plan" => local_model_plan_json(home, &request),
         "local_model_status" => local_model_status_json(home, &request),
@@ -616,13 +630,22 @@ fn call_tool(home: &ContextHome, request: &Value) -> Result<Value> {
         "mcp_tool_validate" => mcp_tool_validate_json(home, arguments)?,
         "tool_usage_examples" => tool_usage_examples_json(home, arguments)?,
         "repo_health_report" => repo_health_report_json(home, arguments)?,
+        "worktree_status" => worktree_status_json(home, arguments)?,
         "security_report" => security_report_json(home, arguments)?,
         "agent_readiness_report" => agent_readiness_report_json(home, arguments)?,
         "context_pack_presets" => context_pack_presets_json(home, arguments)?,
         "task_presets" => task_presets_json(home, arguments)?,
         "agent_memory_note" => agent_memory_note_json(home, arguments)?,
+        "memory_record" => memory_record_json(home, arguments)?,
+        "memory_search" => memory_search_json(home, arguments)?,
+        "memory_promote" => memory_promote_json(home, arguments)?,
+        "why_changed" => why_changed_json(home, arguments)?,
+        "context_feedback" => context_feedback_json(home, arguments)?,
         "miss_report" => miss_report_json(home, arguments)?,
         "context_summary" => context_summary_json(home, arguments)?,
+        "coder_summary" => coder_summary_json(home, arguments)?,
+        "coder_rerank" => coder_rerank_json(home, arguments)?,
+        "coder_compress" => coder_compress_json(home, arguments)?,
         "summary_cache_plan" => summary_cache_plan_json(home, arguments)?,
         "local_model_plan" => local_model_plan_json(home, arguments)?,
         "local_model_status" => local_model_status_json(home, arguments)?,
@@ -1328,6 +1351,21 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "worktree_status",
+            "description": "Discover Git worktrees for a registered repository, naming registered siblings and unregistered sibling worktrees without indexing them.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_id": {
+                        "type": "string",
+                        "description": "Registered repository id."
+                    }
+                },
+                "required": ["repo_id"],
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "security_report",
             "description": "Scan Git-visible paths for sensitive files, env files, generated/heavy folders, vendor/reference copies, and missing recommended ignore rules before exposing context to agents.",
             "inputSchema": {
@@ -1409,6 +1447,93 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "memory_record",
+            "description": "Record a durable language-agnostic observation, decision, or feedback item in the local repo-context memory store.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string", "enum": ["observation", "decision", "feedback"], "default": "observation" },
+                    "repo_id": { "type": "string" },
+                    "title": { "type": "string" },
+                    "body": { "type": "string" },
+                    "path": { "type": "string" },
+                    "symbol": { "type": "string" },
+                    "query": { "type": "string" },
+                    "tool": { "type": "string" },
+                    "rating": { "type": "string", "enum": ["positive", "negative", "mixed", "unknown"] },
+                    "status": { "type": "string", "enum": ["active", "candidate", "canonical", "rejected", "superseded", "archived"] },
+                    "confidence": { "type": "string", "enum": ["low", "medium", "high"] },
+                    "source": { "type": "string" },
+                    "tags": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["title", "body"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "memory_search",
+            "description": "Search local repo-context memories. Use this before repeating prior repo decisions, observations, or feedback.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_id": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["observation", "decision", "feedback"] },
+                    "status": { "type": "string", "enum": ["active", "candidate", "canonical", "rejected", "superseded", "archived"] },
+                    "query": { "type": "string" },
+                    "path": { "type": "string" },
+                    "symbol": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 20 }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "memory_promote",
+            "description": "Promote or demote a stored memory decision through candidate/canonical/rejected/superseded/archive states.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "status": { "type": "string", "enum": ["active", "candidate", "canonical", "rejected", "superseded", "archived"] }
+                },
+                "required": ["id", "status"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "why_changed",
+            "description": "Show memory timeline for a path or symbol: decisions, observations, and feedback explaining why context or behavior changed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_id": { "type": "string" },
+                    "path": { "type": "string" },
+                    "symbol": { "type": "string" },
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "context_feedback",
+            "description": "Capture feedback about a context tool result, including useful paths, missing paths, rating, and notes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_id": { "type": "string" },
+                    "query": { "type": "string" },
+                    "tool": { "type": "string" },
+                    "rating": { "type": "string", "enum": ["positive", "negative", "mixed", "unknown"], "default": "unknown" },
+                    "notes": { "type": "string" },
+                    "useful_paths": { "type": "array", "items": { "type": "string" } },
+                    "missing_paths": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["tool", "notes"],
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "miss_report",
             "description": "Inspect a context bundle or task and report likely missing files, risky omissions, and ready next calls.",
             "inputSchema": {
@@ -1440,6 +1565,57 @@ fn tool_definitions() -> Value {
                     "model_mode": { "type": "string", "enum": ["auto", "off", "require"], "default": "auto" }
                 },
                 "required": ["repo_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "coder_summary",
+            "description": "Generate file summaries through the coder layer when enabled, with extractive fallback and exact source kept as source of truth.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_id": { "type": "string" },
+                    "paths": { "type": "array", "items": { "type": "string" } },
+                    "path_prefix": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 },
+                    "symbol_limit_per_file": { "type": "integer", "minimum": 0, "maximum": 100, "default": 20 },
+                    "model_mode": { "type": "string", "enum": ["auto", "off", "require"], "default": "auto" }
+                },
+                "required": ["repo_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "coder_rerank",
+            "description": "Run coder-layer-aware reranking over candidate paths. Deterministic rank remains authoritative; model output is advisory.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_id": { "type": "string" },
+                    "query": { "type": "string" },
+                    "candidate_paths": { "type": "array", "items": { "type": "string" } },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 },
+                    "model_mode": { "type": "string", "enum": ["auto", "off", "require"], "default": "auto" }
+                },
+                "required": ["repo_id", "query"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "coder_compress",
+            "description": "Compress selected repo context for an agent. Uses local coder model when enabled, otherwise extractive compression with source references.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo_id": { "type": "string" },
+                    "query": { "type": "string" },
+                    "paths": { "type": "array", "items": { "type": "string" } },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 20, "default": 6 },
+                    "max_lines_per_file": { "type": "integer", "minimum": 20, "maximum": 300, "default": 120 },
+                    "include_model": { "type": "boolean", "default": true },
+                    "model_mode": { "type": "string", "enum": ["auto", "off", "require"], "default": "auto" }
+                },
+                "required": ["repo_id", "query"],
                 "additionalProperties": false
             }
         },
@@ -4264,6 +4440,13 @@ fn repo_health_report_json(home: &ContextHome, request: &Value) -> Result<Value>
             "error": err.to_string()
         }),
     };
+    let worktree_compact = match worktree_status_for_repo(home, &repo) {
+        Ok(status) => worktree_status_json_value(&status),
+        Err(err) => json!({
+            "ok": false,
+            "error": err.to_string()
+        }),
+    };
     let mut warnings = Vec::new();
     let index_json = match &status {
         Ok(status) => {
@@ -4313,6 +4496,14 @@ fn repo_health_report_json(home: &ContextHome, request: &Value) -> Result<Value>
     } else if !vector_status.reachable {
         warnings.push("vector provider is configured but unreachable");
     }
+    if worktree_compact
+        .get("discovered_unregistered")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        > 0
+    {
+        warnings.push("unregistered sibling Git worktrees discovered");
+    }
     let index_ok = status.is_ok();
     let index_stale = status.as_ref().map(|status| status.stale).unwrap_or(true);
     let index_dirty = status.as_ref().map(|status| status.dirty).unwrap_or(false);
@@ -4331,17 +4522,76 @@ fn repo_health_report_json(home: &ContextHome, request: &Value) -> Result<Value>
         "readiness": readiness,
         "index": index_json,
         "vector": qdrant_status_json(&vector_status),
+        "worktree": worktree_compact,
         "language": language_compact,
         "security": security_compact,
         "warnings": warnings,
         "recommended_next_calls": [
             {"tool": "security_report", "repo_id": repo_id},
+            {"tool": "worktree_status", "repo_id": repo_id},
             {"tool": "index_status", "repo_id": repo_id},
             {"tool": "project_languages", "repo_id": repo_id},
             {"tool": "validation_report", "repo_id": repo_id, "query": "validate repository context health"}
         ]
     });
     wrap_markdown_payload(started_at, "repo_health_report", payload, Some(1))
+}
+
+fn worktree_status_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let started_at = Instant::now();
+    let repo_id = request
+        .get("repo_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let repo = repository_by_id(home, repo_id)?;
+    let status = worktree_status_for_repo(home, &repo)?;
+    let payload = worktree_status_json_value(&status);
+    wrap_markdown_payload(
+        started_at,
+        "worktree_status",
+        payload,
+        Some(status.worktrees.len()),
+    )
+}
+
+fn worktree_status_for_repo(home: &ContextHome, repo: &RepositoryRecord) -> Result<WorktreeStatus> {
+    worktree_status(home, repo)
+}
+
+fn worktree_status_json_value(status: &WorktreeStatus) -> Value {
+    json!({
+        "ok": true,
+        "repo_id": status.repo_id,
+        "repo_family_id": status.repo_family_id,
+        "git_common_dir": status.git_common_dir,
+        "git_dir": status.git_dir,
+        "current_branch": status.current_branch,
+        "current_head": status.current_head,
+        "registered_siblings": status.registered_siblings,
+        "discovered_unregistered": status.discovered_unregistered,
+        "index_scope": "this registered worktree only",
+        "shared_cache_scope": "repo family by content hash where supported",
+        "worktrees": status.worktrees.iter().map(worktree_info_json_value).collect::<Vec<_>>(),
+        "recommended_next_calls": if status.discovered_unregistered > 0 {
+            json!([{
+                "command": format!("repo-context repo sync-worktrees {}", status.repo_id),
+                "reason": "register discovered sibling worktrees explicitly before indexing them"
+            }])
+        } else {
+            json!([])
+        }
+    })
+}
+
+fn worktree_info_json_value(worktree: &WorktreeInfo) -> Value {
+    json!({
+        "path": worktree.path,
+        "head": worktree.head,
+        "branch": worktree.branch,
+        "detached": worktree.detached,
+        "prunable": worktree.prunable,
+        "registered_repo_id": worktree.registered_repo_id
+    })
 }
 
 fn security_report_json(home: &ContextHome, request: &Value) -> Result<Value> {
@@ -4676,6 +4926,258 @@ fn agent_memory_note_json(home: &ContextHome, request: &Value) -> Result<Value> 
     wrap_markdown_payload(started_at, "agent_memory_note", payload, Some(files.len()))
 }
 
+fn memory_record_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let started_at = Instant::now();
+    let input = memory_input_from_request(request, None);
+    let record = record_memory(home, input)?;
+    let stats = memory_stats(home)?;
+    let payload = json!({
+        "ok": true,
+        "memory": memory_record_json_value(&record),
+        "stats": memory_stats_json_value(&stats),
+        "next_calls": [
+            {"tool": "memory_search", "arguments": {"query": record.title}},
+            {"tool": "why_changed", "arguments": {"repo_id": record.repo_id, "path": record.path, "symbol": record.symbol}}
+        ]
+    });
+    wrap_markdown_payload(started_at, "memory_record", payload, Some(1))
+}
+
+fn memory_search_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let started_at = Instant::now();
+    let options = memory_search_options_from_request(request);
+    let records = search_memory(home, options)?;
+    let stats = memory_stats(home)?;
+    let payload = json!({
+        "ok": true,
+        "records": records.iter().map(memory_record_json_value).collect::<Vec<_>>(),
+        "stats": memory_stats_json_value(&stats)
+    });
+    wrap_markdown_payload(started_at, "memory_search", payload, Some(records.len()))
+}
+
+fn memory_promote_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let started_at = Instant::now();
+    let id = request
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let status = request
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("canonical");
+    let record = set_memory_status(home, id, status)?;
+    let stats = memory_stats(home)?;
+    let payload = json!({
+        "ok": true,
+        "memory": memory_record_json_value(&record),
+        "stats": memory_stats_json_value(&stats),
+        "workflow": {
+            "candidate": "proposed but not yet trusted",
+            "canonical": "accepted decision an agent should prefer",
+            "rejected": "known-bad candidate",
+            "superseded": "replaced by a newer decision",
+            "archived": "kept for history but not active"
+        }
+    });
+    wrap_markdown_payload(started_at, "memory_promote", payload, Some(1))
+}
+
+fn why_changed_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let started_at = Instant::now();
+    let mut options = memory_search_options_from_request(request);
+    options.limit = request.get("limit").and_then(Value::as_u64).unwrap_or(30) as usize;
+    let records = search_memory(home, options)?;
+    let payload = json!({
+        "ok": true,
+        "records": records.iter().map(memory_record_json_value).collect::<Vec<_>>(),
+        "interpretation": if records.is_empty() {
+            "no local memory explains this path, symbol, or query yet"
+        } else {
+            "records are newest-first and may include observations, candidate decisions, canonical decisions, and feedback"
+        }
+    });
+    wrap_markdown_payload(started_at, "why_changed", payload, Some(records.len()))
+}
+
+fn context_feedback_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let started_at = Instant::now();
+    let tool = request
+        .get("tool")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let query = request.get("query").and_then(Value::as_str).unwrap_or("");
+    let notes = request
+        .get("notes")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let useful_paths = string_array_argument(request, "useful_paths");
+    let missing_paths = string_array_argument(request, "missing_paths");
+    let body = format!(
+        "notes: {notes}\nuseful_paths: {}\nmissing_paths: {}",
+        useful_paths.join(", "),
+        missing_paths.join(", ")
+    );
+    let title = if query.trim().is_empty() {
+        format!("Feedback on {tool}")
+    } else {
+        format!("Feedback on {tool}: {query}")
+    };
+    let input = MemoryInput {
+        repo_id: request
+            .get("repo_id")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        memory_kind: "feedback".to_string(),
+        title,
+        body,
+        path: None,
+        symbol: None,
+        query: request
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        tool: Some(tool.to_string()),
+        rating: request
+            .get("rating")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        status: Some("active".to_string()),
+        confidence: None,
+        source: Some("context_feedback".to_string()),
+        tags: vec!["feedback".to_string(), tool.to_string()],
+    };
+    let record = record_memory(home, input)?;
+    let stats = memory_stats(home)?;
+    let payload = json!({
+        "ok": true,
+        "memory": memory_record_json_value(&record),
+        "stats": memory_stats_json_value(&stats)
+    });
+    wrap_markdown_payload(started_at, "context_feedback", payload, Some(1))
+}
+
+fn memory_input_from_request(request: &Value, fallback: Option<MemoryInput>) -> MemoryInput {
+    let mut input = fallback.unwrap_or_else(|| MemoryInput {
+        repo_id: None,
+        memory_kind: "observation".to_string(),
+        title: String::new(),
+        body: String::new(),
+        path: None,
+        symbol: None,
+        query: None,
+        tool: None,
+        rating: None,
+        status: None,
+        confidence: None,
+        source: None,
+        tags: Vec::new(),
+    });
+    if let Some(kind) = request.get("kind").and_then(Value::as_str) {
+        input.memory_kind = kind.to_string();
+    }
+    if let Some(value) = request.get("repo_id").and_then(Value::as_str) {
+        input.repo_id = Some(value.to_string());
+    }
+    if let Some(value) = request.get("title").and_then(Value::as_str) {
+        input.title = value.to_string();
+    }
+    if let Some(value) = request.get("body").and_then(Value::as_str) {
+        input.body = value.to_string();
+    }
+    if let Some(value) = request.get("path").and_then(Value::as_str) {
+        input.path = Some(value.to_string());
+    }
+    if let Some(value) = request.get("symbol").and_then(Value::as_str) {
+        input.symbol = Some(value.to_string());
+    }
+    if let Some(value) = request.get("query").and_then(Value::as_str) {
+        input.query = Some(value.to_string());
+    }
+    if let Some(value) = request.get("tool").and_then(Value::as_str) {
+        input.tool = Some(value.to_string());
+    }
+    if let Some(value) = request.get("rating").and_then(Value::as_str) {
+        input.rating = Some(value.to_string());
+    }
+    if let Some(value) = request.get("status").and_then(Value::as_str) {
+        input.status = Some(value.to_string());
+    }
+    if let Some(value) = request.get("confidence").and_then(Value::as_str) {
+        input.confidence = Some(value.to_string());
+    }
+    if let Some(value) = request.get("source").and_then(Value::as_str) {
+        input.source = Some(value.to_string());
+    }
+    let tags = string_array_argument(request, "tags");
+    if !tags.is_empty() {
+        input.tags = tags;
+    }
+    input
+}
+
+fn memory_search_options_from_request(request: &Value) -> MemorySearchOptions {
+    MemorySearchOptions {
+        repo_id: request
+            .get("repo_id")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        memory_kind: request
+            .get("kind")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        status: request
+            .get("status")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        query: request
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        path: request
+            .get("path")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        symbol: request
+            .get("symbol")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        limit: request.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize,
+    }
+}
+
+fn memory_record_json_value(record: &MemoryRecord) -> Value {
+    json!({
+        "id": record.id,
+        "repo_id": record.repo_id,
+        "kind": record.memory_kind,
+        "title": record.title,
+        "body": record.body,
+        "path": record.path,
+        "symbol": record.symbol,
+        "query": record.query,
+        "tool": record.tool,
+        "rating": record.rating,
+        "status": record.status,
+        "confidence": record.confidence,
+        "source": record.source,
+        "tags": record.tags,
+        "created_at_epoch": record.created_at_epoch,
+        "updated_at_epoch": record.updated_at_epoch
+    })
+}
+
+fn memory_stats_json_value(stats: &repo_context_core::memory::MemoryStats) -> Value {
+    json!({
+        "total": stats.total,
+        "observations": stats.observations,
+        "decisions": stats.decisions,
+        "feedback": stats.feedback,
+        "canonical_decisions": stats.canonical_decisions,
+        "candidate_decisions": stats.candidate_decisions
+    })
+}
+
 fn miss_report_json(home: &ContextHome, request: &Value) -> Result<Value> {
     let started_at = Instant::now();
     let repo_id = request
@@ -4861,6 +5363,148 @@ fn context_summary_json(home: &ContextHome, request: &Value) -> Result<Value> {
         }
     });
     wrap_markdown_payload(started_at, "context_summary", payload, None)
+}
+
+fn coder_summary_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let mut request = request.clone();
+    if let Some(object) = request.as_object_mut() {
+        object.insert("include_model".to_string(), json!(true));
+        object
+            .entry("model_mode".to_string())
+            .or_insert_with(|| json!("auto"));
+    }
+    let mut payload = context_summary_json(home, &request)?;
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("tool_alias".to_string(), json!("coder_summary"));
+        object.insert(
+            "source_of_truth".to_string(),
+            json!("exact indexed source, Merkle hashes, and symbols remain authoritative; model summaries are advisory metadata"),
+        );
+    }
+    Ok(payload)
+}
+
+fn coder_rerank_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let mut request = request.clone();
+    if let Some(object) = request.as_object_mut() {
+        object.insert("include_model".to_string(), json!(true));
+        object
+            .entry("model_mode".to_string())
+            .or_insert_with(|| json!("auto"));
+    }
+    let mut payload = rerank_context_json(home, &request)?;
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("tool_alias".to_string(), json!("coder_rerank"));
+        object.insert(
+            "source_of_truth".to_string(),
+            json!("deterministic lexical/symbol/path signals decide ranking; model notes are advisory and never sole rank source"),
+        );
+    }
+    Ok(payload)
+}
+
+fn coder_compress_json(home: &ContextHome, request: &Value) -> Result<Value> {
+    let started_at = Instant::now();
+    let repo_id = request
+        .get("repo_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let query = request
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(6) as usize;
+    let max_lines = request
+        .get("max_lines_per_file")
+        .and_then(Value::as_u64)
+        .unwrap_or(120) as usize;
+    let include_model = request
+        .get("include_model")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let model_mode = request
+        .get("model_mode")
+        .and_then(Value::as_str)
+        .unwrap_or("auto");
+    let repo = repository_by_id(home, repo_id)?;
+    let mut paths = string_array_argument(request, "paths");
+    if paths.is_empty() {
+        paths = search_repository(home, &repo, query, limit * 3)?
+            .into_iter()
+            .map(|result| result.path)
+            .collect();
+        dedup_strings(&mut paths);
+        paths.truncate(limit);
+    } else {
+        paths.truncate(limit);
+    }
+    let mut source_refs = Vec::new();
+    let mut extractive_sections = Vec::new();
+    for path in &paths {
+        let symbols = symbols_for_file(home, &repo, path, 30).unwrap_or_default();
+        let source = read_source_preview(&repo, path, max_lines).unwrap_or_default();
+        let line_count = source.lines().count();
+        let summary = extractive_summary_text(path, &symbols);
+        source_refs.push(json!({
+            "path": path,
+            "role": role_for_path(path),
+            "line_start": 1,
+            "line_end": line_count.max(1),
+            "symbols": symbols.iter().take(12).map(symbol_entry_json).collect::<Vec<_>>()
+        }));
+        extractive_sections.push(format!(
+            "## {path}\nrole: {}\n{}\n\nsource preview lines 1-{line_count}:\n{}",
+            role_for_path(path),
+            summary,
+            source
+        ));
+    }
+    let extractive_compression = extractive_sections
+        .iter()
+        .map(|section| section.lines().take(24).collect::<Vec<_>>().join("\n"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let local_model = load_local_model_config(home)?;
+    let model_allowed = include_model && model_mode != "off" && local_model.enabled;
+    let mut model_output = Value::Null;
+    let mut model_error = Value::Null;
+    if model_allowed {
+        let prompt = format!(
+            "You are repo-context's coder compression layer. Compress the provided source previews for a coding agent.\n\
+             Stay grounded only in the source. Keep exact file paths. Prefer bullets grouped by file.\n\
+             Query: {query}\n\n{}",
+            extractive_sections.join("\n\n")
+        );
+        match local_model_generate(&local_model, &prompt) {
+            Ok(output) => model_output = json!(output),
+            Err(err) => model_error = json!(err.to_string()),
+        }
+    }
+    let ok = model_mode != "require" || (model_allowed && model_error.is_null());
+    let payload = json!({
+        "ok": ok,
+        "repo_id": repo_id,
+        "query": query,
+        "paths": paths,
+        "compression": if model_output.is_null() { extractive_compression.clone() } else { model_output.as_str().unwrap_or_default().to_string() },
+        "fallback_compression": extractive_compression,
+        "source_refs": source_refs,
+        "model": {
+            "requested": include_model,
+            "mode": model_mode,
+            "allowed": model_allowed,
+            "prompt_version": "gemma-compress-v1",
+            "error": model_error,
+            "fallback": if model_output.is_null() { "extractive_compression" } else { "none" }
+        },
+        "source_of_truth": "compression is advisory; exact source refs and fetched spans remain authoritative"
+    });
+    wrap_markdown_payload(
+        started_at,
+        "coder_compress",
+        payload,
+        Some(source_refs.len()),
+    )
 }
 
 fn summary_cache_plan_json(home: &ContextHome, request: &Value) -> Result<Value> {
@@ -15715,6 +16359,8 @@ fn infer_payload_result_count(payload: &Value) -> Option<usize> {
         "explanations",
         "missing",
         "summaries",
+        "records",
+        "source_refs",
         "files",
         "ranked",
         "lexical",
